@@ -191,14 +191,34 @@ def test_system_prompt_keeps_relevant_neutral_separate_from_empty_irrelevant():
 
 
 def test_accuracy_does_not_credit_dropped_relevant_asset_as_neutral():
-    from app.analysis.golden_metrics import is_asset_prediction_correct
+    from app.analysis.golden_metrics import is_asset_prediction_correct, is_pure_price_or_flow
 
-    # Expected XAUUSD NEUTRAL: predicted BULLISH -> wrong
+    # Real news: expected XAUUSD NEUTRAL -> predicted BULLISH or dropped ({}) are WRONG!
     assert is_asset_prediction_correct("XAUUSD", "NEUTRAL", {"XAUUSD": "BULLISH"}) is False
-    # Expected XAUUSD NEUTRAL: predicted assets=[] (dropped XAUUSD) -> MUST be False!
     assert is_asset_prediction_correct("XAUUSD", "NEUTRAL", {}) is False
-    # Expected XAUUSD NEUTRAL: predicted XAUUSD=NEUTRAL -> True
+    assert is_asset_prediction_correct(
+        "XAUUSD", "NEUTRAL", {},
+        title="Gold holding $3,700 support, but strong dollar remains obstacle",
+    ) is False
     assert is_asset_prediction_correct("XAUUSD", "NEUTRAL", {"XAUUSD": "NEUTRAL"}) is True
+    # Pure price or flow headline: returning no asset ({}) counts as CORRECT!
+    assert is_pure_price_or_flow("Gold plunges 2.5% in thin Asian liquidity with no fresh catalyst") is True
+    assert is_pure_price_or_flow("Crypto Fear & Greed Index: 5/100 - Extreme Fear") is True
+    assert is_pure_price_or_flow("Bitcoin whale that sat through the March 2020 crash moves $378 million") is True
+    assert is_pure_price_or_flow("Ledger says Bitcoin Taproot flaw was patched in November") is False
+    assert is_asset_prediction_correct(
+        "XAUUSD", "NEUTRAL", {},
+        title="Gold plunges 2.5% in thin Asian liquidity with no fresh catalyst",
+    ) is True
+    assert is_asset_prediction_correct(
+        "BTCUSD", "NEUTRAL", {},
+        pure_price_or_flow=True,
+    ) is True
+    # Directional prediction on a pure price/flow headline is still WRONG
+    assert is_asset_prediction_correct(
+        "XAUUSD", "NEUTRAL", {"XAUUSD": "BEARISH"},
+        pure_price_or_flow=True,
+    ) is False
     # Expected NONE: predicted assets=[] -> True; tagged XAUUSD -> False
     assert is_asset_prediction_correct("NONE", "NEUTRAL", {}) is True
     assert is_asset_prediction_correct("NONE", "NEUTRAL", {"XAUUSD": "NEUTRAL"}) is False
