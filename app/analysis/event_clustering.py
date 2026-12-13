@@ -308,13 +308,21 @@ def _collapse_members_unkeyed(members: list) -> list:
         _now = _scoring_now()
         best = max(direction_members,
                    key=lambda s: max(0.0, _signal_weight(s, _now)))
-        # Count unique sources in this sub-cluster
-        sources = {s.source_quality for s in direction_members}
-        source_names = {getattr(s, 'source_name', '') for s in direction_members
-                        if getattr(s, 'source_name', '')}
-        independent_sources = len(sources | source_names)
-        # Apply corroboration boost
-        boost = corroboration_multiplier(independent_sources)
+        from app.analysis.cue_rules import detect_verification
+        from app.models.enums import Verification
+
+        is_rumour = detect_verification(best.title) is Verification.UNVERIFIED
+        if is_rumour:
+            # Repeated copies of one unverified rumour still count as ONE story.
+            boost = 1.0
+        else:
+            # Count unique sources in this sub-cluster
+            sources = {s.source_quality for s in direction_members}
+            source_names = {getattr(s, 'source_name', '') for s in direction_members
+                            if getattr(s, 'source_name', '')}
+            independent_sources = len(sources | source_names)
+            # Apply corroboration boost
+            boost = corroboration_multiplier(independent_sources)
         # Create a new signal with the boosted corroboration
         new_signal = WeightedSignal(
             asset=best.asset,
@@ -328,7 +336,7 @@ def _collapse_members_unkeyed(members: list) -> list:
             source_quality=best.source_quality,
             category=best.category,
             cluster_id=best.cluster_id,
-            corroboration=max(best.corroboration, boost),
+            corroboration=(1.0 if is_rumour else max(best.corroboration, boost)),
             session_multiplier=best.session_multiplier,
             is_primary=best.is_primary,
             event_key=best.event_key,

@@ -732,17 +732,35 @@ def _eligible_event_half_life_override(
     return best_name
 
 
+_COUNTRY_REGION_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"(?<!\w)(?:u\.s\.a?|us|united states|american|bls)(?!\w)", re.IGNORECASE), "US"),
+    (re.compile(r"(?<!\w)(?:u\.k\.|uk|united kingdom|britain|british|ons)(?!\w)", re.IGNORECASE), "UK"),
+    (re.compile(r"(?<!\w)(?:eurozone|euro area|eu)(?!\w)", re.IGNORECASE), "EU"),
+    (re.compile(r"(?<!\w)(?:germany|german)(?!\w)", re.IGNORECASE), "DE"),
+    (re.compile(r"(?<!\w)(?:france|french)(?!\w)", re.IGNORECASE), "FR"),
+    (re.compile(r"(?<!\w)(?:canada|canadian)(?!\w)", re.IGNORECASE), "CA"),
+    (re.compile(r"(?<!\w)(?:australia|australian)(?!\w)", re.IGNORECASE), "AU"),
+    (re.compile(r"(?<!\w)(?:switzerland|swiss)(?!\w)", re.IGNORECASE), "CH"),
+    (re.compile(r"(?<!\w)(?:japan|japanese|tokyo)(?!\w)", re.IGNORECASE), "JP"),
+    (re.compile(r"(?<!\w)(?:china|chinese)(?!\w)", re.IGNORECASE), "CN"),
+    (re.compile(r"(?<!\w)(?:india|indian)(?!\w)", re.IGNORECASE), "IN"),
+)
+
+
+def _extract_release_region(title: str) -> str:
+    """Extract normalized country/region code so UK CPI never replaces US CPI."""
+    for pat, code in _COUNTRY_REGION_PATTERNS:
+        if pat.search(title):
+            return code
+    return "GLOBAL"
+
+
 def _release_series_key(s: WeightedSignal) -> str | None:
-    """Canonical release series key so a newer release supersedes an older one."""
+    """Canonical (series, country) key so a newer release supersedes ONLY the same series & country."""
     if not _is_official_release_or_decision(s):
         return None
     title = (s.title or "").lower()
-
-    if re.search(r"\b(?:us|u\.s\.|uk|u\.k\.|eurozone|eu|china|japan)\b", title):
-        region_m = re.search(r"\b(us|u\.s\.|uk|u\.k\.|eurozone|eu|china|japan)\b", title)
-        reg = region_m.group(1).replace(".", "").upper() if region_m else "GLOBAL"
-    else:
-        reg = "GLOBAL"
+    reg = _extract_release_region(title)
 
     if re.search(r"\b(?:core\s+)?cpi\b|consumer price", title):
         return f"SERIES:CPI:{reg}"
@@ -1025,6 +1043,42 @@ def _mode_for(signals: Sequence[WeightedSignal]) -> str:
     return "mixed"
 
 
+def _rumour_duplicate_ids(
+    signals: Sequence[WeightedSignal],
+    now: datetime | None,
+    superseded: set[int],
+) -> set[int]:
+    """Collapse repeated copies of one unverified rumour so they count as ONE story."""
+    from app.analysis.cue_rules import detect_verification
+
+    best_by_story: dict[tuple, tuple[float, int]] = {}
+    dup_ids: set[int] = set()
+    for s in signals:
+        if id(s) in superseded or not _passes_impact_gate(s):
+            continue
+        if detect_verification(s.title) is not Verification.UNVERIFIED:
+            continue
+        cid = (getattr(s, "cluster_id", "") or "").strip()
+        ekey = (getattr(s, "event_key", "") or "").strip()
+        if cid:
+            story_key = (s.asset, "cluster", cid, s.direction)
+        elif ekey:
+            story_key = (s.asset, "event", ekey, s.direction)
+        else:
+            norm = " ".join(re.findall(r"[a-z0-9]+", (s.title or "").lower()))
+            story_key = (s.asset, "title", norm, s.direction)
+        w = _signal_weight(s, now)
+        prev = best_by_story.get(story_key)
+        if prev is None:
+            best_by_story[story_key] = (w, id(s))
+        elif w > prev[0]:
+            dup_ids.add(prev[1])
+            best_by_story[story_key] = (w, id(s))
+        else:
+            dup_ids.add(id(s))
+    return dup_ids
+
+
 def _aggregate(signals: Sequence[WeightedSignal],
                now: datetime | None = None) -> dict:
     """Shared weighted-sum core. Returns raw totals and per-side items."""
@@ -1038,9 +1092,10 @@ def _aggregate(signals: Sequence[WeightedSignal],
         now = _now_aware(None)
 
     superseded = _superseded_signal_ids(signals)
+    rumour_dups = _rumour_duplicate_ids(signals, now, superseded)
 
     for s in signals:
-        if id(s) in superseded:
+        if id(s) in superseded or id(s) in rumour_dups:
             s.recency = 0.0
             s.final_weight = 0.0
             s.magnitude = 0.0
@@ -1084,6 +1139,7 @@ def _aggregate(signals: Sequence[WeightedSignal],
     # window) cancel the bonus entirely - that is a tug-of-war, not a trend.
     burst_signals = [s for s in signals
                      if id(s) not in superseded
+                     and id(s) not in rumour_dups
                      and _passes_impact_gate(s)
                      and s.published_at is not None
                      and (now - _ensure_aware(s.published_at)).total_seconds() <= 900]

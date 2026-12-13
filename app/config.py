@@ -185,6 +185,8 @@ class Settings(BaseSettings):
     news_window_hours: float = Field(default=18.0, validation_alias="NEWS_WINDOW_HOURS")
     # Hard cap on article age (provisional 8h intraday window), independent ofrolling window.
     trading_day_cutoff_hours: float = Field(default=8.0, validation_alias="TRADING_DAY_CUTOFF_HOURS")
+    # Overflow LLM queue expiry (minutes): queued articles older than this expire cleanly.
+    llm_queue_expiry_minutes: int = Field(default=120, validation_alias="LLM_QUEUE_EXPIRY_MINUTES")
     # Age within which a signal counts toward the "changed in last 60 min" delta.
     delta_window_minutes: int = 60
     # Hard cap on article age, independent of the window (0 = disabled).
@@ -805,31 +807,21 @@ COOLING_MARGIN = settings.cooling_margin
 #   TIER_1 = VERY_HIGH importance, ACTUAL_DATA prints for CPI/PPI/PCE/NFP/FOMC
 #            / rate decisions, confirmed geopolitical shocks, ETF flow data.
 #   TIER_2 = central-bank speeches, secondary data, official statements.
-#   TIER_3 = analyst opinion, previews, commentary, forecasts.
+#   TIER_3 = analyst opinion, previews, commentary, forecasts, unverified rumours.
 # ---------------------------------------------------------------------------
-# All news sources are tier one: every signal gets the full tier-one weight
-# (1.00) regardless of its classified tier. Tier labels still exist for
-# bookkeeping, but TIER_2 and TIER_3 no longer carry a haircut.
+# Provisional event-tier multipliers & half-lives (Phase A.1):
 TIER_MULTIPLIERS = {
     "TIER_1": 1.00,
-    "TIER_2": 1.00,
-    "TIER_3": 1.00,
+    "TIER_2": 0.65,
+    "TIER_3": 0.35,
 }
 
-# Task 5a: intraday recency decay half-lives by EVENT TIER (not category).
+# Task 5a: intraday recency decay half-lives by EVENT TIER (hours).
 # Exponential decay: weight = 0.5 ** (age_hours / half_life).
-# All tiers are tier one: every signal decays at the same 1.5h half-life,
-# so a Tier 3 commentary persists as long as a Tier 1 print. The old haircut
-# half-lives (0.75h / 0.25h) are retired.
-#
-#   TIER_1 (CPI/FOMC/NFP/geopolitical): 1.5h -> 63% at 2h, 40% at 4h
-#   TIER_2 (speeches/secondary data):    1.5h (was 0.75h)
-#   TIER_3 (commentary/previews):        1.5h (was 0.25h)
-# TRADING_DAY_CUTOFF_HOURS: any item older than this gets weight 0.
 TIER_HALF_LIVES = {
-    "TIER_1": 1.5,
+    "TIER_1": 3.0,
     "TIER_2": 1.5,
-    "TIER_3": 1.5,
+    "TIER_3": 0.5,
 }
 
 # STEP 7 / Phase A: Provisional event half-life overrides (hours).

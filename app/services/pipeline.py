@@ -496,6 +496,7 @@ class IngestStats:
     llm_new_skipped_breaker: int = 0
     llm_new_skipped_prefilter: int = 0
     llm_queue_upgraded: int = 0
+    llm_queue_expired: int = 0
     # One-shot policy: the model DID judge it and the verdict was MEDIUM /
     # LOW, so the article was deleted and suppressed for the trading day.
     llm_new_dropped_low: int = 0
@@ -658,13 +659,28 @@ def compute_llm_fallback_metrics(session) -> dict:
     return {"total": total, "fallback": fallback, "queued": queued, "pct": pct}
 
 
-async def _process_llm_overflow_queue(session, stats: IngestStats, budget: int) -> int:
-    """Upgrade queued provisional heuristic articles to LLM without double counting."""
-    if budget <= 0 or not settings.has_llm:
-        return 0
-    if llm_client.circuit_breaker().is_open:
-        return 0
+_QUEUE_IMPORTANCE_RANK = {
+    "VERY_HIGH": 0,
+    "HIGH": 1,
+    "MEDIUM": 2,
+    "LOW": 3,
+}
 
+
+def _queue_priority_key(row: NewsArticle):
+    """Order active queued rows with fresh high-impact news first."""
+    imp_rank = _QUEUE_IMPORTANCE_RANK.get(str(row.importance or "MEDIUM").upper(), 2)
+    src_rank = _SOURCE_QUALITY_RANK.get(str(row.source_quality or "").upper(), 99)
+    rel_rank = -float(row.relevance_score or 0.0)
+    ts_rank = (
+        -row.published_at_utc.replace(tzinfo=None).timestamp()
+        if row.published_at_utc is not None else 0.0
+    )
+    return (imp_rank, src_rank, rel_rank, ts_rank)
+
+
+async def _process_llm_overflow_queue(session, stats: IngestStats, budget: int) -> int:
+    """Expire stale queued items, then upgrade fresh high-impact queued rows first."""
     candidates = session.scalars(
         select(NewsArticle)
         .where(news_day_predicate())
@@ -675,10 +691,34 @@ async def _process_llm_overflow_queue(session, stats: IngestStats, budget: int) 
                 NewsArticle.analysis_note.ilike("%batch cap reached%"),
             )
         )
-        .order_by(NewsArticle.published_at_utc.desc())
-        .limit(budget)
     ).all()
+    if not candidates:
+        return 0
 
+    now_naive = T.now_utc().replace(tzinfo=None)
+    max_age_min = max(1, int(getattr(settings, "llm_queue_expiry_minutes", 120)))
+    active: list[NewsArticle] = []
+    expired = 0
+    for row in candidates:
+        pub = row.published_at_utc
+        age_min = (
+            (now_naive - pub.replace(tzinfo=None)).total_seconds() / 60.0
+            if pub is not None else float(max_age_min + 1)
+        )
+        if age_min >= max_age_min:
+            row.analysis_note = f"LLM queue expired (stale >{max_age_min}m); heuristic kept."
+            stats.llm_queue_expired += 1
+            expired += 1
+        else:
+            active.append(row)
+
+    if budget <= 0 or not settings.has_llm or llm_client.circuit_breaker().is_open:
+        if expired:
+            session.flush()
+        return 0
+
+    active.sort(key=_queue_priority_key)
+    candidates = active[:budget]
     upgraded = 0
     current_session = detect_session()
     for row in candidates:
@@ -731,7 +771,7 @@ async def _process_llm_overflow_queue(session, stats: IngestStats, budget: int) 
             )
         stats.llm_queue_upgraded += 1
         upgraded += 1
-    if upgraded:
+    if upgraded or expired:
         session.flush()
     return upgraded
 
@@ -1974,8 +2014,8 @@ async def run_once() -> IngestStats:
             _news_since_update += len(new_articles)
             stats.articles_new = len(new_articles)
 
-            # 1b) LLM OVERFLOW QUEUE (replace provisional keyword impacts cleanly) --
-            if settings.has_llm and llm_calls < LLM_BATCH_LIMIT:
+            # 1b) LLM OVERFLOW QUEUE (expire stale + upgrade fresh high-impact first) --
+            if settings.has_llm:
                 await _process_llm_overflow_queue(
                     session, stats, budget=max(0, LLM_BATCH_LIMIT - llm_calls),
                 )
