@@ -49,6 +49,7 @@
              background:rgba(239,68,68,.18);border:1px solid rgba(239,68,68,.6);
              color:#fff;padding:4px 11px;border-radius:20px;font-weight:700;
              font-size:11px;white-space:nowrap;animation:pulse 1.6s infinite ease-in-out}
+  .alert-pill.warn{background:rgba(210,153,34,.18);border-color:rgba(210,153,34,.65);color:#f0c674}
   .alert-pill.show{display:inline-flex}
   .alert-pill .dot{width:7px;height:7px;border-radius:50%;background:#fff}
   @keyframes pulse{0%,100%{opacity:1}50%{opacity:.55}}
@@ -1242,11 +1243,22 @@ function renderHeader(d){
   renderSources(s.sources_ok||0, s.sources_polled||0, HEALTH.newsSources);
 
   var alertPill=document.getElementById('pAlert');
+  var fbPct=+s.llm_fallback_pct||0;
+  var fbCnt=+s.llm_fallback_count||0;
+  var totArt=+s.llm_total_articles||0;
+  var qCnt=+s.llm_queued_count||0;
+  var _lAlert=document.getElementById('lAlert');
   if(HEALTH.systemError){
+    alertPill.classList.remove('warn');
     alertPill.classList.add('show');
-    var _lAlert=document.getElementById('lAlert'); if(_lAlert) _lAlert.textContent='⚠️ ALERT: '+HEALTH.systemError;
+    var extra=(s.llm_enabled&&fbPct>0)?(' ('+n1(fbPct)+'% fallback)'):'';
+    if(_lAlert) _lAlert.textContent='⚠️ ALERT: '+HEALTH.systemError+extra;
+  }else if(s.llm_enabled && fbPct>0){
+    alertPill.classList.add('warn','show');
+    var qTxt=qCnt>0?(', '+qCnt+' queued'):'';
+    if(_lAlert) _lAlert.textContent='⚠️ LLM Fallback: '+n1(fbPct)+'% ('+fbCnt+'/'+totArt+' articles'+qTxt+')';
   }else{
-    alertPill.classList.remove('show');
+    alertPill.classList.remove('show','warn');
   }
   var dr=d.regime_drivers||[];
   document.getElementById('regime').innerHTML=

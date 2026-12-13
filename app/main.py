@@ -670,6 +670,7 @@ def build_payload(session) -> dict:
             except Exception as exc:  # noqa: BLE001 - dashboard never breaks
                 log.debug("equity card session refresh failed: %s", exc)
                 equity = pipeline.current_equity_card() or equity
+    fb = pipeline.compute_llm_fallback_metrics(session)
     return {
         "date": T.now_market().strftime("%Y-%m-%d"),
         "current_time": T.now_market().astimezone(T.display_tz()).strftime("%H:%M:%S"),
@@ -711,6 +712,10 @@ def build_payload(session) -> dict:
             "llm_status": llm_client.llm_status(),
             "llm_requests_per_minute": settings.llm_requests_per_minute,
             "llm_requests_used_last_min": llm_client.requests_in_window(),
+            "llm_fallback_pct": fb.get("pct", 0.0),
+            "llm_fallback_count": fb.get("fallback", 0),
+            "llm_total_articles": fb.get("total", 0),
+            "llm_queued_count": fb.get("queued", 0),
             "poll_interval_seconds": settings.poll_interval_seconds,
             "errors": detail.get("errors", []),
         },
@@ -781,6 +786,7 @@ def health():
     status_code = 503 if stale else 200
     status_label = "degraded" if stale else "ok"
 
+    fb = health_metrics.get("llm_fallback") or {}
     return JSONResponse(
         status_code=status_code,
         content={
@@ -790,6 +796,10 @@ def health():
             "analysis_mode": "llm" if settings.has_llm else "heuristic",
             "llm_requests_per_minute": settings.llm_requests_per_minute,
             "llm_requests_used_last_min": llm_client.requests_in_window(),
+            "llm_fallback_pct": fb.get("pct", 0.0),
+            "llm_fallback_count": fb.get("fallback", 0),
+            "llm_total_articles": fb.get("total", 0),
+            "llm_queued_count": fb.get("queued", 0),
             "market_timezone": settings.market_timezone,
             "today": T.market_today().isoformat(),
             "current_session": detect_session().value,

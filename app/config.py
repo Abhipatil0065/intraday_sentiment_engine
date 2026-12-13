@@ -183,8 +183,8 @@ class Settings(BaseSettings):
     # admits the overnight US wrap by construction, which is why the old
     # FinancialJuice / IST date carve-out is no longer needed.
     news_window_hours: float = Field(default=18.0, validation_alias="NEWS_WINDOW_HOURS")
-    # Hard cap on article age, independent of the window. Items older than this get weight 0.
-    trading_day_cutoff_hours: float = Field(default=2.0, validation_alias="TRADING_DAY_CUTOFF_HOURS")
+    # Hard cap on article age (provisional 8h intraday window), independent ofrolling window.
+    trading_day_cutoff_hours: float = Field(default=8.0, validation_alias="TRADING_DAY_CUTOFF_HOURS")
     # Age within which a signal counts toward the "changed in last 60 min" delta.
     delta_window_minutes: int = 60
     # Hard cap on article age, independent of the window (0 = disabled).
@@ -832,18 +832,29 @@ TIER_HALF_LIVES = {
     "TIER_3": 1.5,
 }
 
-# STEP 7: Explicit half-life override per EventType (optional).
-# Allows FOMC decisions, NFP prints, etc. to carry custom half-lives
-# independent of their tier. If absent, the tier's half-life is used.
+# STEP 7 / Phase A: Provisional event half-life overrides (hours).
+# Gated in sentiment_engine._eligible_event_half_life_override so longer
+# half-lives apply ONLY to actual releases and official decisions — never
+# commentary, previews, or rumours.
 EVENT_HALF_LIFE_OVERRIDE: dict[str, float] = {
-    "FOMC_DECISION": 4.0,       # FOMC decision drives price for hours
-    "NFP_PRINT": 3.0,           # NFP print trades for hours
-    "CPI_PRINT": 3.0,           # CPI print trades for hours
-    "PPI_PRINT": 3.0,           # PPI print trades for hours
-    "FOMC_MINUTES": 2.0,        # Minutes release has medium persistence
-    "ECB_DECISION": 4.0,        # ECB decision
-    "BOE_DECISION": 4.0,        # BoE decision
-    "GEOPOLITICAL_RISK": 6.0,   # Wars/escalations last days
+    "FOMC_DECISION": 4.0,
+    "HAWKISH_POLICY": 4.0,
+    "DOVISH_POLICY": 4.0,
+    "RECESSION_CUT": 4.0,
+    "ECB_DECISION": 4.0,
+    "BOE_DECISION": 4.0,
+    "NFP_PRINT": 3.0,
+    "CPI_PRINT": 3.0,
+    "PPI_PRINT": 3.0,
+    "HOT_INFLATION": 3.0,
+    "COOL_INFLATION": 3.0,
+    "STRONG_JOBS": 3.0,
+    "WEAK_JOBS": 3.0,
+    "FOMC_MINUTES": 2.0,
+    "OIL_SUPPLY_TIGHTNESS": 4.0,
+    "OIL_SUPPLY_GLUT": 4.0,
+    "COMMODITY_SUPPLY": 4.0,
+    "GEOPOLITICAL_RISK": 6.0,
 }
 
 # Per-asset decay multipliers applied ON TOP of the tier half-life
@@ -864,7 +875,7 @@ ASSET_DECAY_MULTIPLIER = {
 # Hard cap on article age, independent of the window. Reads from the
 # instantiated settings so the .env value is respected; exposed at module level
 # for backward compatibility with callers importing the constant.
-# DAY TRADING: .env ships 8h for live trading; the declared default is 2.0.
+# DAY TRADING: provisional 8.0h trading-day window (overridable via .env).
 TRADING_DAY_CUTOFF_HOURS = settings.trading_day_cutoff_hours
 
 # STEP 7: decay floor - items older than cutoff don't hit zero, they hit

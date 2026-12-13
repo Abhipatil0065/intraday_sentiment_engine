@@ -494,6 +494,8 @@ class IngestStats:
     llm_new_failed: int = 0
     llm_new_skipped_batch: int = 0
     llm_new_skipped_breaker: int = 0
+    llm_new_skipped_prefilter: int = 0
+    llm_queue_upgraded: int = 0
     # One-shot policy: the model DID judge it and the verdict was MEDIUM /
     # LOW, so the article was deleted and suppressed for the trading day.
     llm_new_dropped_low: int = 0
@@ -531,6 +533,7 @@ class IngestStats:
         total = (self.llm_new_ok + self.llm_new_failed +
                  self.llm_new_skipped_batch +
                  self.llm_new_skipped_breaker +
+                 self.llm_new_skipped_prefilter +
                  self.llm_new_dropped_low)
         return total == self.new_today
 
@@ -606,8 +609,137 @@ def _fj_session_report_is_admissible(published: datetime,
     return 0 <= age_days <= 1
 
 
+def _prefilter_skip_reason(art: RawArticle, dedupe, is_fj: bool) -> str | None:
+    """Return skip reason when an article does not need an LLM call."""
+    if is_fj:
+        return None
+    if not dedupe.is_new_event:
+        return "duplicate"
+    from app.analysis import text_quality as tq
+    from app.analysis.news_classifier import heuristic_analyze
+    from app.analysis.transmission_map import EventType, detect_event_types
+
+    text = f"{art.title} {art.body}".strip()
+    h = heuristic_analyze(art.title, art.body)
+    has_ev = any(
+        e is not EventType.GENERAL_MACRO
+        for e in detect_event_types(text, h.category)
+    )
+    if tq.is_pure_price_derived(text, has_news_event=has_ev) and not h.assets:
+        return "irrelevant"
+    if h.category is NewsCategory.OTHER and not h.assets:
+        return "irrelevant"
+    return None
+
+
+def compute_llm_fallback_metrics(session) -> dict:
+    """Return today's LLM fallback percentage and queue counts (non-FJ news)."""
+    try:
+        rows = session.execute(
+            select(NewsArticle.source, NewsArticle.analysis_mode, NewsArticle.analysis_note)
+            .where(news_day_predicate())
+        ).all()
+    except Exception:
+        return {"total": 0, "fallback": 0, "queued": 0, "pct": 0.0}
+
+    from app.analysis.fj_sessions import FINANCIAL_JUICE_SOURCE
+    total = fallback = queued = 0
+    for src, mode, note in rows:
+        flat = "".join(ch for ch in (src or "").lower() if ch.isalnum())
+        if FINANCIAL_JUICE_SOURCE in flat and "session" in (note or "").lower():
+            continue
+        total += 1
+        if str(mode or "heuristic").lower() != "llm":
+            fallback += 1
+            low_note = (note or "").lower()
+            if "queued for llm" in low_note or "batch cap reached" in low_note:
+                queued += 1
+    pct = round(100.0 * fallback / total, 1) if (total > 0 and settings.has_llm) else 0.0
+    return {"total": total, "fallback": fallback, "queued": queued, "pct": pct}
+
+
+async def _process_llm_overflow_queue(session, stats: IngestStats, budget: int) -> int:
+    """Upgrade queued provisional heuristic articles to LLM without double counting."""
+    if budget <= 0 or not settings.has_llm:
+        return 0
+    if llm_client.circuit_breaker().is_open:
+        return 0
+
+    candidates = session.scalars(
+        select(NewsArticle)
+        .where(news_day_predicate())
+        .where(NewsArticle.analysis_mode != "llm")
+        .where(
+            or_(
+                NewsArticle.analysis_note.ilike("%queued for llm%"),
+                NewsArticle.analysis_note.ilike("%batch cap reached%"),
+            )
+        )
+        .order_by(NewsArticle.published_at_utc.desc())
+        .limit(budget)
+    ).all()
+
+    upgraded = 0
+    current_session = detect_session()
+    for row in candidates:
+        if llm_client.circuit_breaker().is_open:
+            break
+        analysis, llm_ok, skip_reason = await analyze_article(row.title, row.body)
+        if not llm_ok:
+            if skip_reason != "circuit_breaker":
+                row.analysis_note = analysis.note
+            continue
+
+        is_fj = is_fj_session_report_row(row)
+        if not is_fj and not is_section_b_verdict(analysis, llm_used=True):
+            _drop_low_impact_article(session, row, analysis, stats=None)
+            stats.llm_queue_upgraded += 1
+            upgraded += 1
+            continue
+
+        event_id = session.scalar(
+            select(ArticleEvent.event_id).where(ArticleEvent.article_id == row.id)
+        )
+        # Remove provisional keyword impacts before writing LLM impacts (no double counting).
+        session.execute(delete(AssetImpact).where(AssetImpact.article_id == row.id))
+
+        row.category = analysis.category.value
+        row.importance = analysis.importance.value
+        row.report_kind = analysis.report_kind.value
+        row.verification = analysis.verification.value
+        row.relevance_score = analysis.relevance_score
+        row.analysis_mode = analysis.mode
+        row.analysis_note = analysis.note
+        row.llm_used = True
+        for asset_analysis in analysis.assets:
+            session.add(
+                AssetImpact(
+                    article_id=row.id,
+                    event_id=event_id,
+                    asset=asset_analysis.asset.value,
+                    direction=asset_analysis.direction.value,
+                    strength=asset_analysis.strength.value,
+                    relevance=asset_analysis.relevance,
+                    persistence=asset_analysis.persistence,
+                    reason=asset_analysis.reason,
+                    transmission=asset_analysis.transmission,
+                    metal_character=asset_analysis.metal_character,
+                    speaker_tier=asset_analysis.speaker_tier,
+                    session=current_session.value,
+                    importance_weight=_importance_weight(analysis.importance),
+                )
+            )
+        stats.llm_queue_upgraded += 1
+        upgraded += 1
+    if upgraded:
+        session.flush()
+    return upgraded
+
+
 async def _ingest_article(art: RawArticle, session, stats: IngestStats,
-                          use_llm: bool = True):
+                          use_llm: bool = True,
+                          allow_prefilter: bool = False,
+                          llm_slot_used: list | None = None):
     """Apply the TODAY filter, classify, cluster and store one article.
 
     ONE-SHOT: this is the only place an article is ever classified, and the
@@ -702,13 +834,28 @@ async def _ingest_article(art: RawArticle, session, stats: IngestStats,
     session.flush()
     session.commit()
     row = session.merge(row)
-    if use_llm:
+    prefilter_kind = _prefilter_skip_reason(art, dedupe, is_fj) if allow_prefilter else None
+    effective_use_llm = bool(use_llm and prefilter_kind is None)
+    if prefilter_kind is not None:
+        from app.analysis.news_classifier import heuristic_analyze
+
+        analysis = heuristic_analyze(art.title, art.body)
+        analysis.note = (
+            "Duplicate event skipped LLM; heuristic used."
+            if prefilter_kind == "duplicate"
+            else "Irrelevant/pure-price item skipped LLM; heuristic used."
+        )
+        llm_ok = False
+        skip_reason = "prefilter"
+    elif effective_use_llm:
+        if llm_slot_used is not None:
+            llm_slot_used.append(True)
         analysis, llm_ok, skip_reason = await analyze_article(art.title, art.body)
     else:
         from app.analysis.news_classifier import heuristic_analyze
 
         analysis = heuristic_analyze(art.title, art.body)
-        analysis.note = "LLM batch cap reached; heuristic used for this article."
+        analysis.note = "LLM batch cap reached; heuristic provisional (queued for LLM)."
         llm_ok = False
         skip_reason = "batch_cap"
 
@@ -723,14 +870,9 @@ async def _ingest_article(art: RawArticle, session, stats: IngestStats,
         _drop_low_impact_article(session, row, analysis, stats)
         return None
 
-    if use_llm:
-        # The new-article buckets are MUTUALLY EXCLUSIVE: every new article
-        # lands in exactly one of llm_new_ok / llm_new_failed /
-        # llm_new_skipped_breaker / llm_new_skipped_batch (or, under the
-        # one-shot policy, llm_new_dropped_low above), and their sum must
-        # equal new_today. A circuit-breaker skip is its own bucket, NOT a
-        # member of llm_new_failed - counting it in both double-counted the
-        # article and broke the invariant.
+    if prefilter_kind is not None:
+        stats.llm_new_skipped_prefilter += 1
+    elif effective_use_llm:
         if llm_ok:
             stats.llm_new_ok += 1
         elif skip_reason == "circuit_breaker":
@@ -738,7 +880,7 @@ async def _ingest_article(art: RawArticle, session, stats: IngestStats,
         else:
             stats.llm_new_failed += 1
     else:
-        # use_llm=False means batch cap reached
+        # Overflow beyond LLM_BATCH_LIMIT queued for next tick
         stats.llm_new_skipped_batch += 1
 
     row.category = analysis.category.value
@@ -1785,13 +1927,17 @@ async def run_once() -> IngestStats:
                 # so a degraded endpoint cannot turn one tick into a 10-minute
                 # slog. Heuristics are always available and correct.
                 use_llm = settings.has_llm and llm_calls < LLM_BATCH_LIMIT
+                slot_used: list[bool] = []
                 try:
-                    row = await _ingest_article(art, session, stats, use_llm)
+                    row = await _ingest_article(
+                        art, session, stats, use_llm,
+                        allow_prefilter=True, llm_slot_used=slot_used,
+                    )
+                    if slot_used:
+                        llm_calls += 1
                     if row is not None:
                         existing.add(art.guid)
                         new_articles.append(row)
-                        if use_llm:
-                            llm_calls += 1
                     elif _is_fj_session_report_sync(art):
                         log.debug(
                             "FJ-SESSION REJECTED by _ingest_article: %r guid=%s",
@@ -1828,7 +1974,13 @@ async def run_once() -> IngestStats:
             _news_since_update += len(new_articles)
             stats.articles_new = len(new_articles)
 
-            # 1b) ONE-SHOT POLICY ----------------------------------------------
+            # 1b) LLM OVERFLOW QUEUE (replace provisional keyword impacts cleanly) --
+            if settings.has_llm and llm_calls < LLM_BATCH_LIMIT:
+                await _process_llm_overflow_queue(
+                    session, stats, budget=max(0, LLM_BATCH_LIMIT - llm_calls),
+                )
+
+            # 1c) ONE-SHOT POLICY ----------------------------------------------
             # Nothing to do here: the re-classification loop that used to run
             # at this point (up to 5 previously-heuristic articles per tick) is
             # retired. An article is classified exactly once, in the loop
@@ -1886,6 +2038,7 @@ async def run_once() -> IngestStats:
                         last_snap.isoformat() if last_snap else None
                     ),
                     "per_source": report.source_stats,
+                    "llm_fallback": compute_llm_fallback_metrics(session),
                 }
             except Exception as exc:  # noqa: BLE001 - health cache must never break the tick
                 log.debug("health metrics cache update skipped: %s", exc)

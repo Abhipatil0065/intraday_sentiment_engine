@@ -604,6 +604,17 @@ def main() -> None:
     if status.get("stale_reason"):
         st.warning(f"Pipeline stale: {status['stale_reason']}")
 
+    fb_pct = float(status.get("llm_fallback_pct", 0.0) or 0.0)
+    if status.get("llm_enabled") and fb_pct > 0:
+        fb_cnt = int(status.get("llm_fallback_count", 0) or 0)
+        tot_cnt = int(status.get("llm_total_articles", 0) or 0)
+        q_cnt = int(status.get("llm_queued_count", 0) or 0)
+        q_txt = f", {q_cnt} queued" if q_cnt > 0 else ""
+        st.warning(
+            f"LLM fallback active: {fb_pct:.1f}% "
+            f"({fb_cnt}/{tot_cnt} articles on keyword fallback{q_txt})"
+        )
+
     st.divider()
 
     # Convergence banner

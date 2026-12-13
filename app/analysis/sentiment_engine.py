@@ -654,6 +654,147 @@ def _now_aware(now: datetime | None) -> datetime:
     return now
 
 
+_COMMENTARY_OR_SPEECH_RE = re.compile(
+    r"(?:\b(?:fed|fomc|ecb|boe|boj|pboc|rba)'?s\s+\w+)|"
+    r"\b(?:says?|said|warns?|warned|argues?|argued|comments?|commentary|"
+    r"remarks?|speech|preview|outlook|forecast|opinion|expects?|expected|"
+    r"could|may|might)\b",
+    re.IGNORECASE,
+)
+
+_OFFICIAL_DECISION_CUE_RE = re.compile(
+    r"\b(?:hikes?|hiked|cuts?|cut|holds?|held|keeps?|kept|leaves?|left|"
+    r"delivers?|delivered|announces?|announced|agrees?|agreed|extends?|"
+    r"extended|raises?|raised|maintains?|maintained)\b",
+    re.IGNORECASE,
+)
+
+_RESULT_RELEASE_WORDS = (
+    "beats", "beat", "misses", "missed", "miss", "tops", "topped",
+    "exceeds", "exceeded", "falls short", "fall short", "than expected",
+)
+
+
+def _is_official_release_or_decision(s: WeightedSignal) -> bool:
+    """True only for actual data releases or confirmed official policy/OPEC/geo decisions.
+
+    Excludes previews (ReportKind.PREP), rumours (Verification.UNVERIFIED),
+    analyst commentary/forecasts (TIER_3), and central-banker speeches.
+    """
+    from app.analysis.cue_rules import detect_verification
+
+    if s.report_kind is ReportKind.PREP:
+        return False
+    if detect_verification(s.title) is Verification.UNVERIFIED:
+        return False
+    if event_tier(s) == "TIER_3":
+        return False
+    if s.report_kind is ReportKind.ACTUAL:
+        return True
+
+    title = (s.title or "").lower()
+    if any(contains_cue(title, w) for w in _RESULT_RELEASE_WORDS):
+        return s.importance in (EconomicImportance.VERY_HIGH, EconomicImportance.HIGH)
+    if _COMMENTARY_OR_SPEECH_RE.search(title):
+        # Allow if it explicitly reports an official policy/OPEC action rather
+        # than a speaker quote (e.g. avoid excluding "ECB hikes" vs "Fed's Waller says")
+        if re.search(r"\b(?:fed|ecb|boe|boj)'s\s+\w+", title) or re.search(
+            r"\b(?:says?|said|warns?|warned|argues?|comments?|remarks?|speech)\b",
+            title,
+        ):
+            return False
+    return (
+        s.importance in (EconomicImportance.VERY_HIGH, EconomicImportance.HIGH)
+        and bool(
+            _OFFICIAL_DECISION_CUE_RE.search(title)
+            or s.category is NewsCategory.GEOPOLITICS
+        )
+    )
+
+
+def _eligible_event_half_life_override(
+    s: WeightedSignal,
+    detected: Sequence,
+) -> str | None:
+    """Return the longest-lived override EventType name if ``s`` is eligible."""
+    from app.config import EVENT_HALF_LIFE_OVERRIDE
+
+    if not detected or not _is_official_release_or_decision(s):
+        return None
+    best_name: str | None = None
+    best_hl = 0.0
+    for et in detected:
+        name = getattr(et, "value", str(et))
+        hl = EVENT_HALF_LIFE_OVERRIDE.get(name)
+        if hl is not None and hl > best_hl:
+            best_hl = float(hl)
+            best_name = name
+    return best_name
+
+
+def _release_series_key(s: WeightedSignal) -> str | None:
+    """Canonical release series key so a newer release supersedes an older one."""
+    if not _is_official_release_or_decision(s):
+        return None
+    title = (s.title or "").lower()
+
+    if re.search(r"\b(?:us|u\.s\.|uk|u\.k\.|eurozone|eu|china|japan)\b", title):
+        region_m = re.search(r"\b(us|u\.s\.|uk|u\.k\.|eurozone|eu|china|japan)\b", title)
+        reg = region_m.group(1).replace(".", "").upper() if region_m else "GLOBAL"
+    else:
+        reg = "GLOBAL"
+
+    if re.search(r"\b(?:core\s+)?cpi\b|consumer price", title):
+        return f"SERIES:CPI:{reg}"
+    if re.search(r"\b(?:core\s+)?pce\b", title):
+        return f"SERIES:PCE:{reg}"
+    if re.search(r"\b(?:core\s+)?ppi\b|producer price", title):
+        return f"SERIES:PPI:{reg}"
+    if re.search(r"\b(?:nonfarm|non-farm|nfp)\b|\bpayrolls?\b", title):
+        return f"SERIES:NFP:{reg}"
+    if re.search(r"\bunemployment rate\b|\bjobless claims\b", title):
+        return f"SERIES:JOBS_CLAIMS:{reg}"
+    if re.search(r"\bgdp\b", title):
+        return f"SERIES:GDP:{reg}"
+    if re.search(r"\b(?:fomc|federal reserve|\bfed\b)\b", title) and _OFFICIAL_DECISION_CUE_RE.search(title):
+        return "SERIES:CB:FED"
+    if re.search(r"\b(?:ecb|european central bank)\b", title) and _OFFICIAL_DECISION_CUE_RE.search(title):
+        return "SERIES:CB:ECB"
+    if re.search(r"\b(?:boe|bank of england)\b", title) and _OFFICIAL_DECISION_CUE_RE.search(title):
+        return "SERIES:CB:BOE"
+    if re.search(r"\b(?:boj|bank of japan)\b", title) and _OFFICIAL_DECISION_CUE_RE.search(title):
+        return "SERIES:CB:BOJ"
+    if re.search(r"\bopec\+?\b", title) and _OFFICIAL_DECISION_CUE_RE.search(title):
+        return "SERIES:OPEC"
+    if re.search(r"\beia\b.*\b(?:crude|inventory|inventories|stocks)\b", title):
+        return "SERIES:EIA_CRUDE"
+    return None
+
+
+def _superseded_signal_ids(signals: Sequence[WeightedSignal]) -> set[int]:
+    """Return ``id(s)`` of older releases superseded by a strictly newer release in the same series."""
+    latest_by_series: dict[tuple[Asset, str], datetime] = {}
+    keyed: list[tuple[int, Asset, str, datetime]] = []
+    for s in signals:
+        if s.published_at is None:
+            continue
+        series = _release_series_key(s)
+        if series is None:
+            continue
+        ts = _ensure_aware(s.published_at)
+        group = (s.asset, series)
+        keyed.append((id(s), s.asset, series, ts))
+        prev = latest_by_series.get(group)
+        if prev is None or ts > prev:
+            latest_by_series[group] = ts
+
+    superseded: set[int] = set()
+    for sig_id, asset, series, ts in keyed:
+        if ts < latest_by_series[(asset, series)]:
+            superseded.add(sig_id)
+    return superseded
+
+
 def event_tier(s: WeightedSignal) -> str:
     """Tier key from the EVENT (importance + category + report_kind).
 
@@ -740,7 +881,11 @@ def _signal_weight(s: WeightedSignal, now: datetime | None) -> float:
     # publication time the laptop slept through.
     tier_key = event_tier(s)
     published_ref = s.age_reference_utc or s.published_at
-    decay = decay_weight(published_ref, tier_key, now, asset=s.asset)
+    detected_for_hl = detect_event_types(s.title, s.category)
+    hl_event = _eligible_event_half_life_override(s, detected_for_hl)
+    decay = decay_weight(
+        published_ref, tier_key, now, asset=s.asset, event_type=hl_event,
+    )
     rel = max(0.0, min(1.0, s.relevance))
     per = max(0.05, min(1.0, s.persistence))
     qual = QUALITY_MULT.get((s.source_quality or "").upper(), 0.90)
@@ -892,7 +1037,15 @@ def _aggregate(signals: Sequence[WeightedSignal],
     if now is None:
         now = _now_aware(None)
 
+    superseded = _superseded_signal_ids(signals)
+
     for s in signals:
+        if id(s) in superseded:
+            s.recency = 0.0
+            s.final_weight = 0.0
+            s.magnitude = 0.0
+            s.contribution = 0.0
+            continue
         weight = _signal_weight(s, now)
         s.recency = weight
         s.final_weight = weight
@@ -930,7 +1083,8 @@ def _aggregate(signals: Sequence[WeightedSignal],
     # marginal FLIP_MARGIN. Conflicting bursts (both sides >= 2 in the
     # window) cancel the bonus entirely - that is a tug-of-war, not a trend.
     burst_signals = [s for s in signals
-                     if _passes_impact_gate(s)
+                     if id(s) not in superseded
+                     and _passes_impact_gate(s)
                      and s.published_at is not None
                      and (now - _ensure_aware(s.published_at)).total_seconds() <= 900]
     burst_bull = sum(1 for s in burst_signals
