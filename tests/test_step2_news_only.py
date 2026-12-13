@@ -277,6 +277,58 @@ def test_system_prompt_excludes_removed_flows_and_preserves_forecast_causes():
     assert "price forecast" in prompt or "outlook" in prompt
 
 
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Union labour strike stalls port cargo operations",
+        "Union labour strikes stall port cargo operations",
+        "Auto workers strike expands across three assembly plants",
+        "Options traders eye 5900 strike price ahead of expiry",
+        "Major cyberattack disrupts trading at crypto exchange",
+        "Hackers launch exploit attack on crypto bridge",
+        "Senator attacks Fed chair policy over borrowing costs",
+        "Opposition leader attacks government fiscal plan",
+        "Mine strike halts silver production in Peru",
+        "Miners' strikes halt Peru silver output",
+    ],
+)
+def test_non_military_strikes_and_attacks_do_not_trigger_geopolitical_risk(title: str):
+    cat = detect_category(title)
+    events = {e.value for e in tm.detect_event_types(title, cat)}
+    assert "GEOPOLITICAL_RISK" not in events, f"False GEOPOLITICAL_RISK for {title!r}: {events}"
+
+
+def test_mine_strike_scores_as_commodity_supply_disruption():
+    title = "Mine strike halts output at Peru's largest silver mine"
+    cat = detect_category(title)
+    events = {e.value for e in tm.detect_event_types(title, cat)}
+    assert "COMMODITY_SUPPLY" in events
+    assert "GEOPOLITICAL_RISK" not in events
+    res = tm.resolve(title, cat)
+    assert res[Asset.SILVER].direction is Direction.BULLISH
+    assert res[Asset.GOLD].direction is Direction.BULLISH
+
+
+def test_military_strikes_and_attacks_still_trigger_geopolitical_risk():
+    for title in (
+        "Bitcoin drops 2.2% as Ukraine, Iran strikes send oil toward one-month high",
+        "Airstrikes and military attacks escalate conflict in the Middle East",
+        "Drone strikes target oil infrastructure near Strait of Hormuz",
+    ):
+        cat = detect_category(title)
+        events = {e.value for e in tm.detect_event_types(title, cat)}
+        assert "GEOPOLITICAL_RISK" in events, f"Missing GEOPOLITICAL_RISK for {title!r}: {events}"
+
+
+def test_cyberattack_on_exchange_scores_crypto_hack():
+    title = "Major cyberattack disrupts crypto exchange operations"
+    cat = detect_category(title)
+    events = {e.value for e in tm.detect_event_types(title, cat)}
+    assert "CRYPTO_HACK" in events
+    assert "GEOPOLITICAL_RISK" not in events
+    assert tm.resolve(title, cat)[Asset.BITCOIN].direction is Direction.BEARISH
+
+
 # ---------------------------------------------------------------------------
 # 5. LLM prompt & llm_analyze news-only rules
 # ---------------------------------------------------------------------------

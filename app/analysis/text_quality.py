@@ -267,7 +267,10 @@ _NEWS_CAUSE_PHRASES: tuple[str, ...] = (
     "retail demand", "institutional demand", "institutional adoption",
     "corporate adoption", "sovereign adoption", "spot demand",
     "war", "missile", "airstrike", "airstrikes", "sanction", "sanctions",
-    "strike", "strikes", "attack", "attacks",
+    "missile strike", "military strike", "drone strike",
+    "tanker attack", "terror attack", "terrorist attack",
+    "cyberattack", "cyberattacks", "cyber attack", "cyber-attack",
+    "mine strike", "miners strike", "labour strike", "labor strike",
     "geopolitical tension", "geopolitical tensions", "tensions escalate",
     "embargo", "ceasefire", "tariff", "tariffs", "invasion", "blockade",
     "opec", "eia", "crude inventories", "crude stocks", "output cut",
@@ -338,7 +341,10 @@ def has_news_cause(text: str) -> bool:
     cleaned = strip_fx_pair_quotes(text).lower()
     if _ACTUAL_RELEASE_RE.search(cleaned):
         return True
-    return any(contains_phrase(cleaned, p) for p in _NEWS_CAUSE_PHRASES)
+    if any(contains_phrase(cleaned, p) for p in _NEWS_CAUSE_PHRASES):
+        return True
+    from app.analysis.transmission_map import _has_military_strike_or_attack
+    return _has_military_strike_or_attack(cleaned)
 
 
 def is_pure_price_derived(text: str, has_news_event: bool | None = None) -> bool:

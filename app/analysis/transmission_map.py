@@ -29,6 +29,7 @@ but the direction decision is data, not code.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from enum import Enum
 from functools import lru_cache
@@ -356,6 +357,7 @@ _INTRINSIC_RULES: tuple[tuple[EventType, tuple[str, ...]], ...] = (
        "banned", "crackdown", "enforcement action")),
     (EventType.CRYPTO_HACK,
      ("hacked", "hack", "exploited", "exploit",
+       "cyberattack", "cyberattacks", "cyber attack", "cyber-attack",
        "drained", "security breach", "stolen",
        "exchange fails", "exchange failure", "exchange collapse",
        "bankrupt", "bankruptcy", "insolvency", "insolvent",
@@ -373,8 +375,14 @@ _INTRINSIC_RULES: tuple[tuple[EventType, tuple[str, ...]], ...] = (
     (EventType.GEOPOLITICAL_RISK,
      ("missile strike", "missile strikes", "airstrike", "airstrikes",
        "drone strike", "drone strikes", "military strike", "military strikes",
-       "strikes", "invasion", "invades", "invaded", "declares war",
+       "artillery strike", "artillery strikes", "retaliatory strike", "retaliatory strikes",
+       "military attack", "military attacks", "terror attack", "terrorist attack",
+       "tanker attack", "tanker attacked", "armed attack",
+       "invasion", "invades", "invaded", "declares war",
        "geopolitical tension", "geopolitical tensions")),
+    (EventType.COMMODITY_SUPPLY,
+     ("mine strike", "mine strikes", "miners strike", "miners strikes",
+      "mine workers strike", "smelter strike")),
     (EventType.REGULATION_CLARITY,
      ("approves", "approved", "approval", "passes", "passed", "signs into law",
       "signed into law", "enacts", "enacted", "legalizes", "legalized",
@@ -461,10 +469,44 @@ _FLOW_NEGATIVE = ("outflow", "outflows", "out-flow", "redemption",
 
 def _has_intrinsic_direction(text: str) -> bool:
     lowered = (text or "").lower()
+    if _has_military_strike_or_attack(lowered):
+        return True
     for _, cues in _INTRINSIC_RULES:
         if any(contains_phrase(lowered, c) for c in cues):
             return True
     return False
+
+
+_NON_MILITARY_STRIKE_ATTACK_RE = re.compile(
+    r"\b(?:"
+    r"cyber\s*-?\s*attacks?|ransomware\s+attacks?|phishing\s+attacks?|51%\s+attacks?|"
+    r"(?:hack|hackers?|exploit|exchange|crypto)\s+attacks?|"
+    r"strike\s+prices?|(?:call|put|option|options)\s+strikes?|strikes?\s+price|"
+    r"(?:labou?r|workers?|worker|union|unions|staff|dock|rail|airline|teachers?|nurses?|miners?|miner|mine|mines|smelter)(?:'s|s)?\s+(?:\w+\s+)?strikes?|"
+    r"strikes?\s+(?:over\s+(?:pay|wages|contracts?)|by\s+(?:unions?|workers?|miners?))|"
+    r"(?:heart|panic)\s+attacks?|"
+    r"verbal\s+attacks?|"
+    r"attacks?\s+(?:on\s+)?(?:the\s+)?(?:fed|fomc|powell|chair|central\s+bank\w*|policy|policies|plan|plans|proposal\w*|bill|tariff\w*|rate\s+(?:hike|hikes|cut|cuts)|interest\s+rates?|government|fiscal\s+plan|president|lawmakers?|senators?|critics?|opponents?|rivals?|regulators?)"
+    r")\b",
+    re.IGNORECASE,
+)
+_STRIKE_OR_ATTACK_WORD_RE = re.compile(r"\b(?:strikes?|attack(?:s|ed|ing)?)\b", re.IGNORECASE)
+_MILITARY_CONTEXT_RE = re.compile(
+    r"\b(?:"
+    r"iran|israel|ukraine|russia|gaza|lebanon|syria|yemen|houthi|hormuz|red\s+sea|"
+    r"middle\s+east|nato|taiwan|kyiv|moscow|tehran|riyadh|"
+    r"military|army|troops|forces|missiles?|rockets?|drones?|airstrikes?|artillery|"
+    r"tankers?|vessels?|warships?|naval|airbase|airport|refinery|pipeline|oil\s+facility|"
+    r"port|embassy|border|rebels?|militia\w*|insurgents?|terror\w*|retaliat\w*"
+    r")\b",
+    re.IGNORECASE,
+)
+
+
+def _has_military_strike_or_attack(lowered: str) -> bool:
+    """True for physical/military strikes & attacks; rejects labour, cyber, price, or verbal attacks."""
+    cleaned = _NON_MILITARY_STRIKE_ATTACK_RE.sub(" ", lowered or "")
+    return bool(_STRIKE_OR_ATTACK_WORD_RE.search(cleaned) and _MILITARY_CONTEXT_RE.search(cleaned))
 
 
 def _flow_sign(text: str) -> int:
@@ -537,8 +579,14 @@ EVENT_SIGNALS: tuple[tuple[EventType, tuple[str, ...], tuple[str, ...]], ...] = 
                                    "sanctions", "embargo", "airstrike", "airstrikes",
                                    "missile strike", "missile strikes",
                                    "military strike", "military strikes",
-                                   "drone strike", "drone strikes", "strikes",
-                                   "attack", "attacks", "geopolitical tension",
+                                   "drone strike", "drone strikes",
+                                   "artillery strike", "artillery strikes",
+                                   "retaliatory strike", "retaliatory strikes",
+                                   "military attack", "military attacks",
+                                   "terror attack", "terrorist attack",
+                                   "terror attacks", "terrorist attacks",
+                                   "tanker attack", "tanker attacked", "armed attack",
+                                   "geopolitical tension",
                                    "geopolitical tensions", "tensions escalate",
                                    "tensions rise", "rising tensions",
                                    "military tensions"), ()),
@@ -564,6 +612,8 @@ EVENT_SIGNALS: tuple[tuple[EventType, tuple[str, ...], tuple[str, ...]], ...] = 
                                 "bank stress"), ()),
     (EventType.CRYPTO_HACK, ("exchange hacked", "exchange hack", "crypto hack", "hacked",
                                "exploit", "exploited", "drained", "security breach", "stolen",
+                               "cyberattack", "cyberattacks", "cyber attack", "cyber-attack",
+                               "exchange attack", "hackers attack",
                                "exchange fails", "exchange failure", "exchange collapse",
                                "bankrupt", "bankruptcy", "insolvency", "insolvent",
                                "withdrawal freeze", "freezes withdrawals", "froze withdrawals",
@@ -671,8 +721,11 @@ EVENT_SIGNALS: tuple[tuple[EventType, tuple[str, ...], tuple[str, ...]], ...] = 
       "net zero", "net-zero", "climate target", "emissions target",
       "copper demand", "copper supply"), ()),
     # GOLD_SILVER_RATIO_* removed (Step 2: price ratios are price-derived, not news).
-    (EventType.COMMODITY_SUPPLY, ("mine", "mining", "refinery", "gold supply",
-                                  "silver supply", "opec cuts"), ()),
+    (EventType.COMMODITY_SUPPLY, ("mine", "mining", "mine strike", "mine strikes",
+                                  "miners strike", "miners strikes",
+                                  "mine workers strike", "smelter strike",
+                                  "refinery", "gold supply", "silver supply",
+                                  "opec cuts"), ()),
     # Oil supply/demand. Ordered BEFORE COMMODITY_SUPPLY because these carry the
     # actual direction; "opec cuts" below is only the weaker generic reading.
     # Tightness = bullish crude (production cut, physical disruption, stock draw).
@@ -952,6 +1005,10 @@ def detect_event_types(text: str, category: NewsCategory) -> list:
             continue
         if _has_any(lowered, any_of):
             found.append(event_type)
+
+    if EventType.GEOPOLITICAL_RISK not in found and _has_military_strike_or_attack(lowered):
+        idx = next((i for i, e in enumerate(found) if e is EventType.STRONG_USD), len(found))
+        found.insert(idx, EventType.GEOPOLITICAL_RISK)
 
     for name in resolve_all(lowered):
         try:
