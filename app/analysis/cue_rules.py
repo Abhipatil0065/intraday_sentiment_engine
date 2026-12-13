@@ -34,63 +34,43 @@ from app.models.enums import (
 BULLISH_CUES: list[tuple[str, int]] = [
     ("rate cut", 3), ("cuts rates", 3), ("dovish", 3), ("easing", 2), ("pivot", 2),
     ("weaker than expected", 2), ("missed forecasts", 2), ("below expectations", 2),
-    ("slowing", 2), ("cooling", 2), ("fell", 2), ("declined", 2), ("dropped", 2),
-    ("slipped", 2), ("ease", 2), ("safe haven", 2), ("inflow", 2), ("inflows", 2),
-    ("surge", 2), ("jumped", 2), ("rally", 2), ("boost", 2), ("upbeat", 2),
-    ("beats expectations", 2), ("beat expectations", 2), ("beats forecast", 2), ("beat forecast", 2), ("approval", 2), ("stimulus", 2), ("fall", 1),
-    ("lower", 1), ("down", 1), ("support", 1), ("record", 1),
-    ("beats earnings", 2), ("raises guidance", 2),
-    # BTC-specific bullish cues
-    ("funding rate reset", 4), ("positive funding", 3), ("short squeeze", 5),
-    ("shorts squeezed", 4), ("exchange outflow", 4), ("whale withdrawal", 3),
-    ("stablecoin mint", 4), ("tether mint", 4), ("usdt mint", 4),
-    ("open interest surge", 3), ("oi surge", 3),
-    # GOLD-specific bullish cues (real yields, microstructure, central bank)
+    ("slowing", 2), ("cooling", 2), ("safe haven", 2), ("haven demand", 2),
+    ("inflow", 2), ("inflows", 2), ("boost", 2), ("upbeat", 2),
+    ("beats expectations", 2), ("beat expectations", 2), ("beats forecast", 2), ("beat forecast", 2),
+    ("approval", 2), ("stimulus", 2),
+    ("beats earnings", 2), ("strong earnings", 2), ("strong data", 1), ("raises guidance", 2),
+    ("tensions ease", 2), ("concerns ease", 2), ("ceasefire", 2),
+    ("unemployment falls", 2), ("unemployment drops", 2),
+    ("unemployment rate falls", 2), ("jobless claims fall", 2),
+    ("retail demand", 2), ("institutional demand", 2),
+    ("institutional adoption", 2), ("spot demand", 2),
+    # GOLD-specific bullish cues (real yields, central bank, ETF flows)
     ("real yields fall", 4), ("real yields drop", 4), ("tips yields fall", 3), ("tips yields drop", 3),
     ("real yield decline", 3), ("breakevens rise", 2), ("breakevens widen", 2), ("inflation expectations rise", 2),
-    ("gold funding rate reset", 3), ("gold positive funding", 2), ("gold short squeeze", 5),
-    ("gold shorts squeezed", 4), ("gold exchange outflow", 3), ("gold outflow", 3),
-    ("gold open interest surge", 3), ("gold oi surge", 3),
     ("gold etf inflow", 4), ("gld inflow", 3), ("gold fund inflow", 3),
     ("central bank buying", 5), ("central bank buys", 5), ("reserve accumulation", 4),
     ("gold reserves rise", 4), ("official sector buying", 4), ("central bank gold buying", 5),
-    # EQUITY/DAY TRADING microstructure cues (intraday)
-    ("0dte", 4), ("zero dte", 4), ("gamma squeeze", 5), ("call wall", 3),
-    ("vwap reclaim", 3), ("above vwap", 2), ("opening drive", 3),
-    ("opening range break", 4), ("breakout", 3), ("momentum", 2),
-    ("max pain", 2), ("pin risk", 3), ("call buying", 3),
-    ("put wall", 3), ("call wall broken", 4),
 ]
 BEARISH_CUES: list[tuple[str, int]] = [
     ("rate hike", 3), ("raises rates", 3), ("hawkish", 3), ("tightening", 2),
     ("higher for longer", 3), ("hotter than expected", 3), ("above expectations", 2),
-    ("rise", 2), ("rose", 2), ("gained", 2), ("climbed", 2), ("higher", 1),
-    ("plunge", 3), ("selloff", 3), ("sell-off", 3), ("slump", 2), ("tumble", 2),
     ("outflow", 2), ("outflows", 2), ("sanction", 2), ("escalat", 2), ("default", 3),
     ("downgrade", 2), ("weak", 1), ("concerns", 1), ("uncertainty", 1),
+    ("unemployment rises", 2), ("unemployment climbs", 2),
+    ("unemployment rate rises", 2), ("jobless claims rise", 2),
     ("collapses", 2),
-    ("liquidation", 6), ("liquidated", 4),
-    ("hacked", 4), ("exploit", 4), ("stolen", 4),
-    # BTC-specific bearish cues
-    ("funding rate spike", 5), ("negative funding", 4), ("long liquidation", 6),
-    ("longs liquidated", 5), ("exchange inflow", 4), ("whale deposit", 3),
-    ("stablecoin redemption", 4), ("tether redemption", 4),
-    ("open interest drop", 3), ("oi drop", 3), ("oi falls", 3),
-    # GOLD-specific bearish cues (real yields, microstructure, central bank)
+    ("hacked", 4), ("exploit", 4), ("stolen", 4), ("drained", 4),
+    ("exchange failure", 4), ("exchange collapse", 4), ("bankruptcy", 4),
+    ("withdrawal freeze", 4), ("freezes withdrawals", 4), ("froze withdrawals", 4),
+    ("halts withdrawals", 4), ("halted withdrawals", 4),
+    ("withdrawals suspended", 4), ("suspends withdrawals", 4),
+    ("depeg", 4), ("depegged", 4), ("loses peg", 4), ("lost peg", 4),
+    # GOLD-specific bearish cues (real yields, central bank, ETF flows)
     ("real yields rise", 4), ("real yields climb", 4), ("tips yields rise", 3), ("tips yields climb", 3),
     ("real yield increase", 3), ("real yield spike", 3), ("breakevens fall", 2), ("breakevens narrow", 2), ("inflation expectations fall", 2),
-    ("gold funding rate spike", 4), ("negative gold funding", 3), ("gold long liquidation", 6),
-    ("gold longs liquidated", 5), ("gold exchange inflow", 3), ("gold inflow", 3),
-    ("gold open interest drop", 3), ("gold oi drop", 3), ("gold oi falls", 3),
     ("gold etf outflow", 4), ("gld outflow", 3), ("gold fund outflow", 3), ("gold etf redemption", 3),
     ("central bank selling", 5), ("central bank sells", 5), ("reserve reduction", 4),
     ("gold reserves fall", 4), ("official sector selling", 4), ("central bank gold selling", 5),
-    # EQUITY/DAY TRADING microstructure cues (intraday)
-    ("0dte", 4), ("zero dte", 4), ("gamma squeeze", 5), ("put wall", 3),
-    ("vwap reject", 3), ("below vwap", 2), ("opening drive", 3),
-    ("opening range break", 4), ("breakdown", 3), ("momentum", 2),
-    ("max pain", 2), ("pin risk", 3), ("put buying", 3),
-    ("call wall", 3), ("put wall broken", 4),
 ]
 
 PRECIOUS_CUES = ["fed", "rate", "yield", "dollar", "inflation", "safe haven", "gold",
@@ -379,33 +359,14 @@ def detect_direction(text: str, equity: bool = False,
         bull = max(0.0, bull - _INVERSION_WEIGHT)
         bear += _INVERSION_WEIGHT
 
-    for subject in detect_inversion_subjects(scored, METAL_SUBJECTS, DOWN_VERBS):
-        bull = max(0.0, bull - _INVERSION_WEIGHT)
-        bear += _INVERSION_WEIGHT
-
-    # Symmetric case: the generic verb tables list "rise" as bearish (it
-    # usually describes yields or the dollar), so a RISING metal must be
-    # corrected the other way or "gold rose" reads bearish. Without this the
-    # metal-down rule below would only ever be half the story.
-    for subject in detect_inversion_subjects(scored, METAL_SUBJECTS, UP_VERBS):
+    for subject in detect_inversion_subjects(scored, YIELD_SUBJECTS, DOWN_VERBS):
         bull += _INVERSION_WEIGHT
         bear = max(0.0, bear - _INVERSION_WEIGHT)
 
     if equity:
-        # Equity subjects: stocks/S&P rising is bullish for equities (not
-        # bearish like yields rising is for metals). Uses full-text contains_cue
-        # instead of detect_inversion_subjects because compound subjects like
-        # "s&p 500" survive the tokeniser's [a-z0-9']+ split and would be
-        # missed by the token-by-token match.
+        # Step 2: Do NOT invert stock price-move verbs ("stocks tumble") into
+        # sentiment cues; only keep equity guidance/expectations context.
         _equity_lower = scored.lower()
-        _has_equity = any(contains_cue(_equity_lower, s) for s in EQUITY_SUBJECTS)
-        if _has_equity:
-            if any(contains_cue(_equity_lower, v) for v in UP_VERBS):
-                bull += _INVERSION_WEIGHT
-                bear = max(0.0, bear - _INVERSION_WEIGHT)
-            if any(contains_cue(_equity_lower, v) for v in DOWN_VERBS):
-                bull = max(0.0, bull - _INVERSION_WEIGHT)
-                bear += _INVERSION_WEIGHT
         # "lower" is bullish for metals (lower yields), but "guide lower" /
         # "lower earnings guidance" is bearish for equities.
         if (contains_cue(_equity_lower, "lower")

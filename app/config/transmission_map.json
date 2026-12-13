@@ -443,38 +443,38 @@
   },
   "GOLD_SILVER_RATIO_HIGH": {
     "XAUUSD": [
-      -1,
-      0.4
+      0,
+      0.0
     ],
     "XAGUSD": [
-      1,
-      1.0
+      0,
+      0.0
     ],
     "BTCUSD": [
       0,
-      0.05
+      0.0
     ],
     "EQUITY": [
       0,
-      0.05
+      0.0
     ]
   },
   "GOLD_SILVER_RATIO_LOW": {
     "XAUUSD": [
-      1,
-      0.4
+      0,
+      0.0
     ],
     "XAGUSD": [
-      -1,
-      1.0
+      0,
+      0.0
     ],
     "BTCUSD": [
       0,
-      0.05
+      0.0
     ],
     "EQUITY": [
       0,
-      0.05
+      0.0
     ]
   },
   "EARNINGS_BEAT": {
@@ -605,74 +605,74 @@
   },
   "STOCK_RALLY": {
     "XAUUSD": [
-      -1,
-      0.3
+      0,
+      0.0
     ],
     "XAGUSD": [
       0,
-      0.2
+      0.0
     ],
     "BTCUSD": [
-      1,
-      0.55
+      0,
+      0.0
     ],
     "EQUITY": [
-      1,
-      1.0
+      0,
+      0.0
     ]
   },
   "STOCK_PLUNGE": {
     "XAUUSD": [
-      1,
-      0.35
+      0,
+      0.0
     ],
     "XAGUSD": [
       0,
-      0.2
+      0.0
     ],
     "BTCUSD": [
-      -1,
-      0.55
+      0,
+      0.0
     ],
     "EQUITY": [
-      -1,
-      1.0
+      0,
+      0.0
     ]
   },
   "VIX_SPIKE": {
     "XAUUSD": [
-      1,
-      0.4
+      0,
+      0.0
     ],
     "XAGUSD": [
       0,
-      0.2
+      0.0
     ],
     "BTCUSD": [
-      -1,
-      0.5
+      0,
+      0.0
     ],
     "EQUITY": [
-      -1,
-      0.9
+      0,
+      0.0
     ]
   },
   "VIX_COMPRESSION": {
     "XAUUSD": [
-      -1,
-      0.25
+      0,
+      0.0
     ],
     "XAGUSD": [
       0,
-      0.15
+      0.0
     ],
     "BTCUSD": [
-      1,
-      0.4
+      0,
+      0.0
     ],
     "EQUITY": [
-      1,
-      0.7
+      0,
+      0.0
     ]
   },
   "CORP_EARNINGS_SEASON": {
@@ -714,19 +714,19 @@
   "CRYPTO_LIQUIDATION": {
     "XAUUSD": [
       0,
-      0.1
+      0.0
     ],
     "XAGUSD": [
       0,
-      0.1
+      0.0
     ],
     "BTCUSD": [
-      -1,
-      1.05
+      0,
+      0.0
     ],
     "EQUITY": [
       0,
-      0.05
+      0.0
     ]
   },
   "CHINA_DEMAND": {
@@ -858,343 +858,343 @@
   "BTC_FUNDING_RATE_SPIKE": {
     "XAUUSD": [
       0,
-      0.05
+      0.0
     ],
     "XAGUSD": [
       0,
-      0.05
+      0.0
     ],
     "BTCUSD": [
-      -1,
-      1.0
+      0,
+      0.0
     ],
     "EQUITY": [
       0,
-      0.05
+      0.0
     ]
   },
   "BTC_FUNDING_RATE_RESET": {
     "XAUUSD": [
       0,
-      0.05
+      0.0
     ],
     "XAGUSD": [
       0,
-      0.05
+      0.0
     ],
     "BTCUSD": [
-      1,
-      0.8
+      0,
+      0.0
     ],
     "EQUITY": [
       0,
-      0.05
+      0.0
     ]
   },
   "BTC_OPEN_INTEREST_SURGE": {
     "XAUUSD": [
       0,
-      0.05
+      0.0
     ],
     "XAGUSD": [
       0,
-      0.05
+      0.0
     ],
     "BTCUSD": [
-      1,
-      0.7
+      0,
+      0.0
     ],
     "EQUITY": [
       0,
-      0.05
+      0.0
     ]
   },
   "BTC_OPEN_INTEREST_DROP": {
     "XAUUSD": [
       0,
-      0.05
+      0.0
     ],
     "XAGUSD": [
       0,
-      0.05
+      0.0
     ],
     "BTCUSD": [
-      -1,
-      0.7
+      0,
+      0.0
     ],
     "EQUITY": [
       0,
-      0.05
+      0.0
     ]
   },
   "BTC_LONG_LIQUIDATION": {
     "XAUUSD": [
       0,
-      0.05
+      0.0
     ],
     "XAGUSD": [
       0,
-      0.05
+      0.0
     ],
     "BTCUSD": [
-      -1,
-      1.1
+      0,
+      0.0
     ],
     "EQUITY": [
       0,
-      0.05
+      0.0
     ]
   },
   "BTC_SHORT_SQUEEZE": {
     "XAUUSD": [
       0,
-      0.05
+      0.0
     ],
     "XAGUSD": [
       0,
-      0.05
+      0.0
     ],
     "BTCUSD": [
-      1,
-      1.0
+      0,
+      0.0
     ],
     "EQUITY": [
       0,
-      0.05
+      0.0
     ]
   },
   "BTC_WHALE_ALERT": {
     "XAUUSD": [
       0,
-      0.05
+      0.0
     ],
     "XAGUSD": [
       0,
-      0.05
+      0.0
     ],
     "BTCUSD": [
       0,
-      0.6
+      0.0
     ],
     "EQUITY": [
       0,
-      0.05
+      0.0
     ]
   },
   "BTC_EXCHANGE_INFLOW": {
     "XAUUSD": [
       0,
-      0.05
+      0.0
     ],
     "XAGUSD": [
       0,
-      0.05
+      0.0
     ],
     "BTCUSD": [
-      -1,
-      0.85
+      0,
+      0.0
     ],
     "EQUITY": [
       0,
-      0.05
+      0.0
     ]
   },
   "BTC_EXCHANGE_OUTFLOW": {
     "XAUUSD": [
       0,
-      0.05
+      0.0
     ],
     "XAGUSD": [
       0,
-      0.05
+      0.0
     ],
     "BTCUSD": [
-      1,
-      0.85
+      0,
+      0.0
     ],
     "EQUITY": [
       0,
-      0.05
+      0.0
     ]
   },
   "BTC_STABLECOIN_MINT": {
     "XAUUSD": [
       0,
-      0.05
+      0.0
     ],
     "XAGUSD": [
       0,
-      0.05
+      0.0
     ],
     "BTCUSD": [
-      1,
-      0.75
+      0,
+      0.0
     ],
     "EQUITY": [
       0,
-      0.05
+      0.0
     ]
   },
   "BTC_STABLECOIN_REDEEM": {
     "XAUUSD": [
       0,
-      0.05
+      0.0
     ],
     "XAGUSD": [
       0,
-      0.05
+      0.0
     ],
     "BTCUSD": [
-      -1,
-      0.75
+      0,
+      0.0
     ],
     "EQUITY": [
       0,
-      0.05
+      0.0
     ]
   },
   "GOLD_FUNDING_RATE_SPIKE": {
     "XAUUSD": [
-      -1,
-      0.8
+      0,
+      0.0
     ],
     "XAGUSD": [
-      -1,
-      0.6
+      0,
+      0.0
     ],
     "BTCUSD": [
       0,
-      0.05
+      0.0
     ],
     "EQUITY": [
       0,
-      0.05
+      0.0
     ]
   },
   "GOLD_FUNDING_RATE_RESET": {
     "XAUUSD": [
-      1,
-      0.6
+      0,
+      0.0
     ],
     "XAGUSD": [
-      1,
-      0.45
+      0,
+      0.0
     ],
     "BTCUSD": [
       0,
-      0.05
+      0.0
     ],
     "EQUITY": [
       0,
-      0.05
+      0.0
     ]
   },
   "GOLD_OPEN_INTEREST_SURGE": {
     "XAUUSD": [
-      1,
-      0.7
+      0,
+      0.0
     ],
     "XAGUSD": [
-      1,
-      0.55
+      0,
+      0.0
     ],
     "BTCUSD": [
       0,
-      0.05
+      0.0
     ],
     "EQUITY": [
       0,
-      0.05
+      0.0
     ]
   },
   "GOLD_OPEN_INTEREST_DROP": {
     "XAUUSD": [
-      -1,
-      0.7
+      0,
+      0.0
     ],
     "XAGUSD": [
-      -1,
-      0.55
+      0,
+      0.0
     ],
     "BTCUSD": [
       0,
-      0.05
+      0.0
     ],
     "EQUITY": [
       0,
-      0.05
+      0.0
     ]
   },
   "GOLD_LONG_LIQUIDATION": {
     "XAUUSD": [
-      -1,
-      0.9
+      0,
+      0.0
     ],
     "XAGUSD": [
-      -1,
-      0.7
+      0,
+      0.0
     ],
     "BTCUSD": [
       0,
-      0.05
+      0.0
     ],
     "EQUITY": [
       0,
-      0.05
+      0.0
     ]
   },
   "GOLD_SHORT_SQUEEZE": {
     "XAUUSD": [
-      1,
-      0.85
+      0,
+      0.0
     ],
     "XAGUSD": [
-      1,
-      0.65
+      0,
+      0.0
     ],
     "BTCUSD": [
       0,
-      0.05
+      0.0
     ],
     "EQUITY": [
       0,
-      0.05
+      0.0
     ]
   },
   "GOLD_EXCHANGE_INFLOW": {
     "XAUUSD": [
-      -1,
-      0.75
+      0,
+      0.0
     ],
     "XAGUSD": [
-      -1,
-      0.55
+      0,
+      0.0
     ],
     "BTCUSD": [
       0,
-      0.05
+      0.0
     ],
     "EQUITY": [
       0,
-      0.05
+      0.0
     ]
   },
   "GOLD_EXCHANGE_OUTFLOW": {
     "XAUUSD": [
-      1,
-      0.75
+      0,
+      0.0
     ],
     "XAGUSD": [
-      1,
-      0.55
+      0,
+      0.0
     ],
     "BTCUSD": [
       0,
-      0.05
+      0.0
     ],
     "EQUITY": [
       0,
-      0.05
+      0.0
     ]
   },
   "GOLD_ETF_FLOW_IN": {
@@ -1357,6 +1357,24 @@
     "EQUITY": [
       0,
       0.15
+    ]
+  },
+  "CRYPTO_ADOPTION": {
+    "XAUUSD": [
+      0,
+      0.0
+    ],
+    "XAGUSD": [
+      0,
+      0.0
+    ],
+    "BTCUSD": [
+      1,
+      0.85
+    ],
+    "EQUITY": [
+      0,
+      0.0
     ]
   }
 }

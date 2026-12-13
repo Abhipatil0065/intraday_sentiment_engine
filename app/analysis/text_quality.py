@@ -191,7 +191,7 @@ def priced_in_multiplier(text: str) -> float:
 
 
 # --------------------------------------------------------------------------
-# 4. PRICE_ACTION
+# 4. PRICE_ACTION / NEWS-ONLY FILTER
 # --------------------------------------------------------------------------
 PRICE_ACTION_VERBS: tuple[str, ...] = (
     "plunge", "plunges", "plunged", "surge", "surges", "surged", "rally",
@@ -200,40 +200,166 @@ PRICE_ACTION_VERBS: tuple[str, ...] = (
     "sinks", "sank", "climb", "climbs", "climbed", "gain", "gains", "gained",
     "fall", "falls", "fell", "rise", "rises", "rose", "drop", "drops", "dropped",
     "slide", "slides", "slid", "spike", "spikes", "spiked",
+    "rebound", "rebounds", "rebounded", "settle", "settles", "settled",
+    "unchanged", "retreat", "retreats", "retreated",
 )
 PRICE_ACTION_ASSETS: tuple[str, ...] = (
-    "gold", "silver", "bitcoin", "btc", "xau", "xag", "price", "prices",
+    "gold", "silver", "bitcoin", "btc", "xau", "xag", "oil", "crude", "brent",
+    "wti", "stocks", "stock market", "equities", "s&p", "s&p 500", "nasdaq",
+    "dow", "sectors", "futures", "price", "prices", "markets",
 )
 _PERCENT_RE = re.compile(r"\d+(?:\.\d+)?\s?%")
-_LEVEL_RE = re.compile(r"\b\d{4,6}\b")
+_LEVEL_RE = re.compile(r"(?:\$\s?\d|\b\d{4,6}\b)")
+
+PRICE_DERIVED_MARKERS: tuple[str, ...] = (
+    # Price ratios
+    "gold/silver ratio", "gold-to-silver ratio", "gold silver ratio",
+    "gold silver spread", "ratio history",
+    # Volatility / sentiment gauges
+    "vix", "fear gauge", "fear index", "fear & greed", "fear and greed",
+    # Chart / technical levels
+    "200-week sma", "200-day sma", "100-day sma", "50-day sma",
+    "moving average", "flag breakdown", "flag breakout", "head and shoulders",
+    "double top", "double bottom", "100% arc", "4-hour chart", "daily chart",
+    "weekly chart", "hourly chart", "technical outlook", "chart breakdown",
+    "fibonacci", "vwap", "opening drive", "opening range break",
+    "price today", "broadly unchanged",
+    # Options / futures derivatives positioning
+    "0dte", "zero dte", "gamma squeeze", "call wall", "put wall",
+    "max pain", "pin risk", "call buying", "put buying",
+    "funding rate", "open interest", "oi surge", "oi drop", "oi falls",
+    "short squeeze", "shorts squeezed", "short covering",
+    # Removed market-flow / positioning / liquidation events
+    "liquidation", "liquidations", "liquidated", "long liquidation",
+    "longs liquidated", "longs wiped", "forced selling",
+    "whale alert", "whale transfer", "whale moved", "whale transaction",
+    "whale deposit", "whale withdrawal",
+    "exchange inflow", "exchange inflows", "exchange outflow", "exchange outflows",
+    "comex inflow", "comex outflow", "binance inflow", "coinbase inflow",
+    "binance outflow", "coinbase outflow", "gold inflow", "gold outflow",
+    "usdt mint", "usdc mint", "tether mint", "stablecoin mint",
+    "usdt printed", "usdc printed",
+    "usdt redemption", "usdc redemption", "tether redemption", "stablecoin redemption",
+    "usdt burned", "usdc burned",
+)
+
+# Non-news FX pair notations that contain "dollar" only as the quote currency.
+_FX_PAIR_QUOTE_RE = re.compile(
+    r"\b(?:gold\s+spot\s*/\s*us\s+dollar|gold\s*/\s*us\s+dollar|"
+    r"silver\s*/\s*us\s+dollar|xau/usd|xag/usd|btc/usd)\b",
+    re.IGNORECASE,
+)
+
+# News catalysts that justify scoring even when paired with a price move.
+_NEWS_CAUSE_PHRASES: tuple[str, ...] = (
+    "fed", "fomc", "ecb", "boe", "boj", "pboc", "central bank",
+    "rate cut", "rate hike", "cuts rates", "raises rates", "interest rate",
+    "inflation", "cpi", "pce", "ppi", "tips", "real yield", "real yields",
+    "treasury yield", "treasury yields", "bond yield", "bond yields",
+    "yields rise", "yields fall", "yields dip", "yields drop", "yields surge",
+    "dollar weakens", "dollar retreats", "dollar surges", "dollar rallies",
+    "dollar rebounds", "dollar declines", "dollar falls", "dollar drops",
+    "dollar gains", "dollar strengthens", "stronger dollar", "weaker dollar", "dxy",
+    "dollar, yields",
+    "payroll", "nonfarm", "nfp", "jobless claims", "unemployment", "gdp",
+    "retail sales", "pmi", "ism", "strong data", "weak data", "economic data",
+    "macro data", "strong earnings", "weak earnings",
+    "retail demand", "institutional demand", "institutional adoption",
+    "corporate adoption", "sovereign adoption", "spot demand",
+    "war", "missile", "airstrike", "airstrikes", "sanction", "sanctions",
+    "strike", "strikes", "attack", "attacks",
+    "geopolitical tension", "geopolitical tensions", "tensions escalate",
+    "embargo", "ceasefire", "tariff", "tariffs", "invasion", "blockade",
+    "opec", "eia", "crude inventories", "crude stocks", "output cut",
+    "supply disruption", "export", "exports", "refinery", "mine suspends",
+    "etf inflow", "etf outflow", "etf inflows", "etf outflows",
+    "sec ", "lawsuit", "regulation", "custody", "crackdown",
+    "earnings", "guidance", "revenue", "profit", "bank fails", "insolvency",
+    "insolvent", "bankrupt", "bankruptcy",
+    "exchange fails", "exchange failure", "exchange collapse",
+    "withdrawal freeze", "freezes withdrawals", "froze withdrawals",
+    "halted withdrawals", "halts withdrawals", "withdrawals suspended",
+    "suspends withdrawals", "withdrawal pause", "paused withdrawals",
+    "depeg", "depegs", "depegged", "de-peg", "de-pegged",
+    "loses peg", "lost peg", "broke peg", "broke its peg",
+    "default", "credit crunch", "shutdown", "spending bill", "stimulus",
+    "haven demand", "safe haven", "safe-haven", "flight to quality",
+    "risk-on", "risk-off", "risk aversion", "risk appetite",
+    "hacked", "hack", "exploit", "exploited", "security breach", "drained", "stolen",
+)
+_ACTUAL_RELEASE_RE = re.compile(r"\bactual\b.*\b(?:forecast|previous|expected)\b", re.IGNORECASE)
+
+
+def strip_fx_pair_quotes(text: str) -> str:
+    """Remove quote-pair labels like 'Gold Spot /US Dollar' before macro FX checks."""
+    return _FX_PAIR_QUOTE_RE.sub(" ", text or "")
 
 
 def is_price_action(text: str) -> bool:
     """
-    True when the headline only REPORTS a price move.
+    True when the headline reports a price move or market recap.
 
-    Requires a price verb, a price subject AND a quoted figure, so a
-    central-bank decision is not mistaken for a price report.
+    Checks for an asset/market subject paired with a price-move verb, including
+    percentage/level quotes or standalone market recap phrases like
+    "US stock markets tumble" and "9 Of 11 Sectors Rise".
     """
     if not text:
         return False
     lowered = text.lower()
     has_verb = any(contains_cue(lowered, v) for v in PRICE_ACTION_VERBS)
     has_subject = any(contains_phrase(lowered, a) for a in PRICE_ACTION_ASSETS)
-    has_figure = bool(_PERCENT_RE.search(lowered)) or bool(
-        _LEVEL_RE.search(lowered))
-    return has_verb and has_subject and has_figure
+    if not (has_verb and has_subject):
+        return False
+    has_figure = bool(_PERCENT_RE.search(lowered)) or bool(_LEVEL_RE.search(lowered))
+    if has_figure:
+        return True
+    # Also catch explicit standalone price-report phrasing without figures
+    return any(contains_phrase(lowered, p) for p in (
+        "markets tumble", "stock markets tumble", "stocks tumble", "stocks rally",
+        "stocks plunge", "sectors rise", "price today", "broadly unchanged",
+        "futures settle", "early trade", "asian liquidity",
+    ))
+
+
+def has_price_derived_marker(text: str) -> bool:
+    """True when text mentions price recaps, ratios, VIX, charts, or options positioning."""
+    if not text:
+        return False
+    lowered = text.lower()
+    if is_price_action(text):
+        return True
+    return any(contains_phrase(lowered, m) for m in PRICE_DERIVED_MARKERS)
+
+
+def has_news_cause(text: str) -> bool:
+    """True when text names a fundamental news catalyst or economic release."""
+    if not text:
+        return False
+    cleaned = strip_fx_pair_quotes(text).lower()
+    if _ACTUAL_RELEASE_RE.search(cleaned):
+        return True
+    return any(contains_phrase(cleaned, p) for p in _NEWS_CAUSE_PHRASES)
+
+
+def is_pure_price_derived(text: str, has_news_event: bool | None = None) -> bool:
+    """
+    True when text is purely price-derived (price move, ratio, VIX, technical chart,
+    or options/derivatives positioning) with NO fundamental news catalyst.
+    """
+    if not has_price_derived_marker(text):
+        return False
+    if has_news_event:
+        return False
+    return not has_news_cause(text)
 
 
 def directional_multiplier(text: str) -> float:
     """
-    NEWS-ONLY bias (Task 2): always 1.0.
-
-    Price-action headlines used to be damped near zero here; that price
-    path is removed from the bias so news alone decides the weight.
-    Kept as a named function so callers and schema stay unchanged.
+    NEWS-ONLY weight multiplier: exact 0.0 for pure price-derived recaps,
+    ratios, VIX gauges, technical charts, or options positioning with no
+    news catalyst; 1.0 when genuine news or a price+news headline is present.
     """
-    return 1.0
+    return 0.0 if is_pure_price_derived(text) else 1.0
 
 
 def analyse(text: str) -> dict:

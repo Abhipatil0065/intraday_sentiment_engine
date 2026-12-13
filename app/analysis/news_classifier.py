@@ -284,30 +284,36 @@ def heuristic_analyze(title: str, body: str = "") -> ArticleAnalysis:
     persistence = _persistence_from(result.category)
     quality = tq.analyse(text)
 
-    char = detect_metal_character(lowered)
-    speaker_tier = detect_speaker_tier(lowered)
-    for asset in relevant_assets(result.category, text):
-        rel = relevance_for(result.category, asset, text)
-        impact = resolved[asset]
-        result.assets.append(
-            AssetAnalysis(
-                asset=asset,
-                direction=impact.direction,
-                strength=_strength_from(cue_magnitude, rel, result.importance),
-                relevance=rel,
-                persistence=persistence,
-                # NEWS-ONLY bias (Task 2): price_confirmation/price_action
-                # stays on the feed shape but is constant and unused in math.
-                reason=_build_reason(asset, result.category, impact.direction,
-                                     text,
-                                     dominant=impact.dominant.value
-                                     if impact.dominant else None,
-                                     priced_in=False),
-                transmission=_transmission_for(asset, impact.direction),
-                metal_character=char if asset is Asset.SILVER else None,
-                speaker_tier=speaker_tier,
+    # Step 2: pure price recaps, ratios, VIX, technical charts, or options
+    # positioning with NO fundamental news cause must produce zero assets/weight.
+    from app.analysis.transmission_map import EventType, detect_event_types
+    _has_news_event = any(
+        e is not EventType.GENERAL_MACRO
+        for e in detect_event_types(text, result.category)
+    )
+    if not tq.is_pure_price_derived(text, has_news_event=_has_news_event):
+        char = detect_metal_character(lowered)
+        speaker_tier = detect_speaker_tier(lowered)
+        for asset in relevant_assets(result.category, text):
+            rel = relevance_for(result.category, asset, text)
+            impact = resolved[asset]
+            result.assets.append(
+                AssetAnalysis(
+                    asset=asset,
+                    direction=impact.direction,
+                    strength=_strength_from(cue_magnitude, rel, result.importance),
+                    relevance=rel,
+                    persistence=persistence,
+                    reason=_build_reason(asset, result.category, impact.direction,
+                                         text,
+                                         dominant=impact.dominant.value
+                                         if impact.dominant else None,
+                                         priced_in=False),
+                    transmission=_transmission_for(asset, impact.direction),
+                    metal_character=char if asset is Asset.SILVER else None,
+                    speaker_tier=speaker_tier,
+                )
             )
-        )
 
     # Task 3: actual-data prints decide direction from the surprise, not the
     # wording (report_kind becomes ACTUAL only when a print was parsed).
@@ -347,11 +353,28 @@ central-bank purchases, gold ETF flows, China/India demand, risk sentiment.
 whether the item drives PRECIOUS demand, INDUSTRIAL demand, BOTH, or NEITHER.
 6. BITCOIN: judge the actual regime. Do not automatically call it risk-on or \
 risk-off. Consider monetary policy, real yields, USD, liquidity, equities/Nasdaq, \
-spot bitcoin ETF flows, regulation, stablecoin liquidity, liquidations, on-chain.
+spot bitcoin ETF flows, regulation, exchange hacks or failures, withdrawal \
+freezes, stablecoin depegs, and institutional/retail adoption demand.
 7. Only intraday / day-trading relevance for TODAY. Ignore long-term, monthly \
 or yearly implications.
 8. If the item is an unconfirmed rumour, mark verification UNVERIFIED.
 9. Never invent numbers, prices or data not present in the text.
+10. NEWS-ONLY HARD RULE: Do NOT score price moves alone, price ratios (gold/silver \
+ratio), VIX or Fear & Greed gauges, chart/technical levels (SMA, RSI, VWAP, \
+Fibonacci/Arc, flag patterns, support/resistance), options/futures positioning \
+(0DTE, gamma squeeze, call/put walls, max pain, open interest, funding rates, \
+short squeezes), OR market/on-chain flow data (liquidations, whale alerts or \
+transfers, exchange inflows/outflows, stablecoin mints/redemptions).
+- Valid crypto/financial news that STILL scores: exchange hacks, exchange failures \
+or bankruptcies, customer withdrawal freezes, stablecoin depegs, ETF inflows or \
+outflows, and retail or institutional adoption/demand.
+- If an item ONLY reports those excluded price-derived or flow signals with NO \
+fundamental news catalyst, return an EMPTY array: "assets": [].
+- CAUSAL EXTRACTION RULE: If a headline uses a "Price Forecast" / "Outlook" \
+wrapper OR pairs a price move with a fundamental news cause ("as ...", "on ...", \
+"amid ...", "after ..."), DO NOT return "assets": [] — ignore the price/forecast \
+framing and score ONLY the fundamental news catalyst (Fed, yields, USD/dollar, \
+macro data, geopolitics, supply, ETF flows, demand/adoption, hacks/failures).
 
 Return ONLY a JSON object with this exact schema:
 {
@@ -390,8 +413,7 @@ Return ONLY a JSON object with this exact schema:
 - "magnitude" is YOUR conviction for that asset (0.0-1.0), not a probability.
 - Set "priced_in": true when the market already expected this ("as expected",
   "in line with forecasts"); it reduces the weight the engine gives the item.
-- If the headline only REPORTS a price move ("gold plunges 2%"), the move has
-  already happened: keep magnitude low and say so in the reason.
+- Return "assets": [] if a headline only reports a price move, ratio, VIX, chart pattern, options positioning, liquidation, whale transfer, exchange inflow/outflow, or stablecoin mint/redemption without a news catalyst; otherwise ignore price/forecast framing and score the underlying news catalyst.
 - Keep "reason" to ONE line and "transmission" under 40 words."""
 
 
@@ -501,6 +523,18 @@ async def llm_analyze(title: str, body: str = "") -> ArticleAnalysis:
         # Task 3: the surprise decides direction for actual-data reports,
         # whichever engine produced the candidate directions.
         _apply_release_surprise(result, f"{title} {body}")
+
+        # Step 2 safeguard: pure price/chart/ratio/VIX/options items with no
+        # news catalyst must score zero weight (empty assets).
+        from app.analysis import text_quality as tq
+        from app.analysis.transmission_map import EventType, detect_event_types
+        _full_text = f"{title} {body}"
+        _has_news_event = any(
+            e is not EventType.GENERAL_MACRO
+            for e in detect_event_types(_full_text, result.category)
+        )
+        if tq.is_pure_price_derived(_full_text, has_news_event=_has_news_event):
+            result.assets.clear()
 
         if not result.assets:
             # An EMPTY assets array is a VALID answer: the model is correctly

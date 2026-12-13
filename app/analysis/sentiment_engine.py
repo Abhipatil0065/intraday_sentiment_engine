@@ -850,7 +850,12 @@ def _signal_weight(s: WeightedSignal, now: datetime | None) -> float:
                 asset_sensitivity = ASSET_SENSITIVITY_UNKNOWN
     # else: no detected events, leave asset_sensitivity as ASSET_SENSITIVITY_UNKNOWN (0.5)
 
-    return decay * rel * per * qual * sess * corr * surprise * tier * metal_mult * earnings_mult * asset_sensitivity * s.speaker_tier
+    from app.analysis import text_quality as tq
+    news_only_mult = tq.directional_multiplier(s.title)
+    if news_only_mult <= 0.0:
+        return 0.0
+
+    return decay * rel * per * qual * sess * corr * surprise * tier * metal_mult * earnings_mult * asset_sensitivity * s.speaker_tier * news_only_mult
 
 
 def _mode_for(signals: Sequence[WeightedSignal]) -> str:

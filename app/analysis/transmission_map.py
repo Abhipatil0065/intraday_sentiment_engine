@@ -205,6 +205,7 @@ class EventType(str, Enum):
     TIPS_AUCTION = "TIPS_AUCTION"
     BREAKEVENS_RISING = "BREAKEVENS_RISING"
     BREAKEVENS_FALLING = "BREAKEVENS_FALLING"
+    CRYPTO_ADOPTION = "CRYPTO_ADOPTION"
 
 
 @dataclass(frozen=True)
@@ -355,7 +356,14 @@ _INTRINSIC_RULES: tuple[tuple[EventType, tuple[str, ...]], ...] = (
        "banned", "crackdown", "enforcement action")),
     (EventType.CRYPTO_HACK,
      ("hacked", "hack", "exploited", "exploit",
-       "drained", "security breach", "stolen")),
+       "drained", "security breach", "stolen",
+       "exchange fails", "exchange failure", "exchange collapse",
+       "bankrupt", "bankruptcy", "insolvency", "insolvent",
+       "withdrawal freeze", "freezes withdrawals", "froze withdrawals",
+       "halted withdrawals", "halts withdrawals", "withdrawals suspended",
+       "suspends withdrawals", "depeg", "depegs", "depegged",
+       "de-peg", "de-pegged", "loses peg", "lost peg",
+       "broke peg", "broke its peg")),
     (EventType.LIQUIDITY_EASING,
      ("qe", "quantitative easing", "balance sheet expansion", "asset purchases",
        "liquidity injection", "rate cut")),
@@ -364,8 +372,9 @@ _INTRINSIC_RULES: tuple[tuple[EventType, tuple[str, ...]], ...] = (
        "balance sheet runoff", "liquidity drain", "reserves fall")),
     (EventType.GEOPOLITICAL_RISK,
      ("missile strike", "missile strikes", "airstrike", "airstrikes",
-       "invasion", "invades", "invaded", "declares war",
-       "military strike", "military strikes")),
+       "drone strike", "drone strikes", "military strike", "military strikes",
+       "strikes", "invasion", "invades", "invaded", "declares war",
+       "geopolitical tension", "geopolitical tensions")),
     (EventType.REGULATION_CLARITY,
      ("approves", "approved", "approval", "passes", "passed", "signs into law",
       "signed into law", "enacts", "enacted", "legalizes", "legalized",
@@ -404,44 +413,9 @@ _INTRINSIC_RULES: tuple[tuple[EventType, tuple[str, ...]], ...] = (
        "build in stocks", "supply increase", "boost output",
        "raises oil production", "production target", "output target",
        "demand worries", "demand weakness", "consumption falls")),
-    # BTC-specific intrinsic rules (sign fixed by event mechanism)
-    (EventType.BTC_FUNDING_RATE_SPIKE,
-     ("negative funding", "funding rate spike", "funding rate surges", "funding rate spikes", "funding turned negative")),
-    (EventType.BTC_FUNDING_RATE_RESET,
-     ("funding rate reset", "funding rate normalizes", "funding rate normalised", "funding back to neutral", "funding neutral")),
-    (EventType.BTC_OPEN_INTEREST_SURGE,
-     ("open interest surge", "open interest spikes", "oi surge", "oi spike", "open interest jumps")),
-    (EventType.BTC_OPEN_INTEREST_DROP,
-     ("open interest drop", "open interest falls", "oi drop", "oi falls", "open interest decline")),
-    (EventType.BTC_LONG_LIQUIDATION,
-     ("long liquidation", "longs liquidated", "long liquidations", "longs wiped", "long positions liquidated")),
-    (EventType.BTC_SHORT_SQUEEZE,
-     ("short squeeze", "shorts squeezed", "short covering", "shorts cover")),
-    (EventType.BTC_EXCHANGE_INFLOW,
-     ("exchange inflow", "exchange inflows", "binance inflow", "coinbase inflow", "deposits surge", "exchange deposit")),
-    (EventType.BTC_EXCHANGE_OUTFLOW,
-     ("exchange outflow", "exchange outflows", "binance outflow", "coinbase outflow", "withdrawals surge", "exchange withdrawal")),
-    (EventType.BTC_STABLECOIN_MINT,
-     ("usdt mint", "usdc mint", "tether mint", "stablecoin mint", "usdt printed", "usdc printed")),
-(EventType.BTC_STABLECOIN_REDEEM,
-      ("usdt redemption", "usdc redemption", "tether redemption", "stablecoin redemption", "usdt burned", "usdc burned")),
-    # Gold-specific intrinsic rules (sign fixed by event mechanism)
-    (EventType.GOLD_FUNDING_RATE_SPIKE,
-     ("negative funding", "funding rate spike", "funding rate surges", "funding rate spikes", "funding turned negative")),
-    (EventType.GOLD_FUNDING_RATE_RESET,
-     ("funding rate reset", "funding rate normalizes", "funding rate normalised", "funding back to neutral", "funding neutral")),
-    (EventType.GOLD_OPEN_INTEREST_SURGE,
-     ("open interest surge", "open interest spikes", "oi surge", "oi spike", "open interest jumps")),
-    (EventType.GOLD_OPEN_INTEREST_DROP,
-     ("open interest drop", "open interest falls", "oi drop", "oi falls", "open interest decline")),
-    (EventType.GOLD_LONG_LIQUIDATION,
-     ("long liquidation", "longs liquidated", "long liquidations", "longs wiped", "long positions liquidated")),
-    (EventType.GOLD_SHORT_SQUEEZE,
-     ("short squeeze", "shorts squeezed", "short covering", "shorts cover")),
-    (EventType.GOLD_EXCHANGE_INFLOW,
-     ("exchange inflow", "exchange inflows", "comex inflow", "gold inflow", "deposits surge", "exchange deposit")),
-    (EventType.GOLD_EXCHANGE_OUTFLOW,
-     ("exchange outflow", "exchange outflows", "comex outflow", "gold outflow", "withdrawals surge", "exchange withdrawal")),
+    (EventType.CRYPTO_ADOPTION,
+     ("retail demand", "institutional demand", "institutional adoption",
+      "corporate adoption", "sovereign adoption", "spot demand")),
     (EventType.GOLD_ETF_FLOW_IN,
      ("gold etf inflow", "gold etf inflows", "gld inflow", "gld inflows", "gold fund inflow", "gold fund inflows")),
     (EventType.GOLD_ETF_FLOW_OUT,
@@ -466,7 +440,8 @@ _INTRINSIC_WEIGHT = 6.0
 # Demand events where a "down" verb (plunge, slump, fall, etc.) flips the
 # normal bullish sign to bearish: demand falling is bad, not good.
 _DEMAND_EVENTS = (EventType.CHINA_DEMAND, EventType.SILVER_CHINA_DEMAND,
-                  EventType.INDUSTRIAL_DEMAND, EventType.SILVER_INDUSTRIAL_DEMAND)
+                  EventType.INDUSTRIAL_DEMAND, EventType.SILVER_INDUSTRIAL_DEMAND,
+                  EventType.CRYPTO_ADOPTION)
 _DEMAND_DOWN_VERBS = ("plunge", "plunges", "plunged", "slump", "slumps",
                       "slumped", "contracts", "contracted", "contraction",
                       "falls", "fell", "drops", "dropped", "declines",
@@ -479,11 +454,9 @@ _DEMAND_DOWN_VERBS = ("plunge", "plunges", "plunged", "slump", "slumps",
 # Without this, "Bitcoin ETF inflow" and "Bitcoin ETF outflow" would resolve
 # identically, which is exactly backwards.
 _FLOW_POSITIVE = ("inflow", "inflows", "in-flow", "demand", "buying",
-                  "accumulation", "inflows surge", "net buying", "creeps in",
-                  "mint", "minted", "printed", "issued")
+                  "accumulation", "inflows surge", "net buying")
 _FLOW_NEGATIVE = ("outflow", "outflows", "out-flow", "redemption",
-                  "redemptions", "out selling", "net selling", "liquidated",
-                  "redeem", "redeemed", "burned", "burnt", "destroyed")
+                  "redemptions", "out selling", "net selling")
 
 
 def _has_intrinsic_direction(text: str) -> bool:
@@ -555,6 +528,20 @@ EVENT_SIGNALS: tuple[tuple[EventType, tuple[str, ...], tuple[str, ...]], ...] = 
     (EventType.FALLING_YIELDS, ("yields fall", "yields fell", "yields eased",
                                  "yields decline", "lower yields",
                                  "falling yields"), ()),
+    (EventType.GEOPOLITICAL_DEESCALATION,
+     ("ceasefire", "cease-fire", "peace talks", "peace deal", "peace agreement",
+      "de-escalation", "de-escalate", "tension eases", "tensions ease", "truce",
+      "talks resume"), ()),
+    (EventType.GEOPOLITICAL_RISK, ("missile", "invasion", "war", "conflict",
+                                   "escalation", "border clash", "coup",
+                                   "sanctions", "embargo", "airstrike", "airstrikes",
+                                   "missile strike", "missile strikes",
+                                   "military strike", "military strikes",
+                                   "drone strike", "drone strikes", "strikes",
+                                   "attack", "attacks", "geopolitical tension",
+                                   "geopolitical tensions", "tensions escalate",
+                                   "tensions rise", "rising tensions",
+                                   "military tensions"), ()),
     (EventType.STRONG_USD, ("dollar surges", "dollar rallies", "dollar index rose",
                             "dollar strengthens", "dollar climbed",
                             "stronger dollar", "dollar spikes", "dxy rises"), ()),
@@ -562,43 +549,36 @@ EVENT_SIGNALS: tuple[tuple[EventType, tuple[str, ...], tuple[str, ...]], ...] = 
                           "weaker dollar", "dollar declines", "dxy falls"), ()),
     (EventType.HOT_INFLATION, ("hotter than expected", "hot inflation",
                                "inflation accelerates", "cpi accelerates"), ()),
-(EventType.COOL_INFLATION, ("inflation cools", "cooling inflation",
-                                 "disinflation", "cpi eases",
-                                 "inflation slows"), ()),
+    (EventType.COOL_INFLATION, ("inflation cools", "cooling inflation",
+                                "disinflation", "cpi eases",
+                                "inflation slows"), ()),
     (EventType.STRONG_JOBS, ("strong payrolls", "payrolls beat", "jobs beat",
                              "strong employment", "record jobs",
                              "hiring surge"), ()),
     (EventType.WEAK_JOBS, ("weak payrolls", "payrolls miss", "jobs report misses",
                            "unemployment rises", "jobless claims surge",
                            "layoffs announced"), ()),
-(EventType.GEOPOLITICAL_DEESCALATION,
-     ("ceasefire", "cease-fire", "peace talks", "peace deal", "peace agreement",
-      "de-escalation", "de-escalate", "tension eases", "tensions ease", "truce",
-      "talks resume"), ()),
-    (EventType.GEOPOLITICAL_RISK, ("missile", "invasion", "war", "conflict",
-                                   "escalation", "border clash", "coup",
-                                   "sanctions", "embargo"), ()),
     (EventType.BANKING_STRESS, ("banking crisis", "bank fails", "bank collapse",
                                 "default", "insolvency", "credit crunch",
                                 "liquidity crisis", "contagion", "margin calls",
                                 "bank stress"), ()),
     (EventType.CRYPTO_HACK, ("exchange hacked", "exchange hack", "crypto hack", "hacked",
-                               "exploit", "exploited", "drained", "security breach", "stolen"),
-      ("crypto", "bitcoin", "btc", "exchange", "defi", "wallet", "token", "stablecoin")),
-(EventType.CRYPTO_LIQUIDATION, ("liquidations", "liquidated", "cascade",
-                                     "forced selling"), ()),
-    # ---- BTC-specific on-chain / derivatives mechanisms (intraday) ----
-    (EventType.BTC_FUNDING_RATE_SPIKE, ("funding rate spike", "funding rate surges", "funding rate spikes", "negative funding", "funding turned negative"), ("btc", "bitcoin", "perp", "perpetual")),
-    (EventType.BTC_FUNDING_RATE_RESET, ("funding rate reset", "funding rate normalizes", "funding rate normalised", "funding back to neutral"), ("btc", "bitcoin", "perp", "perpetual")),
-    (EventType.BTC_OPEN_INTEREST_SURGE, ("open interest surge", "open interest spikes", "oi surge", "oi spike", "open interest jumps"), ("btc", "bitcoin", "perp", "perpetual")),
-    (EventType.BTC_OPEN_INTEREST_DROP, ("open interest drop", "open interest falls", "oi drop", "oi falls", "open interest decline"), ("btc", "bitcoin", "perp", "perpetual")),
-    (EventType.BTC_LONG_LIQUIDATION, ("long liquidation", "longs liquidated", "long liquidations", "longs wiped", "long positions liquidated"), ("btc", "bitcoin", "crypto")),
-    (EventType.BTC_SHORT_SQUEEZE, ("short squeeze", "shorts squeezed", "short covering", "shorts cover"), ("btc", "bitcoin", "crypto")),
-    (EventType.BTC_WHALE_ALERT, ("whale alert", "whale transfer", "large transfer", "whale moved", "whale transaction"), ("btc", "bitcoin")),
-    (EventType.BTC_EXCHANGE_INFLOW, ("exchange inflow", "exchange inflows", "binance inflow", "coinbase inflow", "deposits surge", "exchange deposit"), ("btc", "bitcoin")),
-    (EventType.BTC_EXCHANGE_OUTFLOW, ("exchange outflow", "exchange outflows", "binance outflow", "coinbase outflow", "withdrawals surge", "exchange withdrawal"), ("btc", "bitcoin")),
-    (EventType.BTC_STABLECOIN_MINT, ("usdt mint", "usdc mint", "tether mint", "stablecoin mint", "usdt printed", "usdc printed"), ("btc", "bitcoin", "crypto")),
-    (EventType.BTC_STABLECOIN_REDEEM, ("usdt redemption", "usdc redemption", "tether redemption", "stablecoin redemption", "usdt burned", "usdc burned"), ("btc", "bitcoin", "crypto")),
+                               "exploit", "exploited", "drained", "security breach", "stolen",
+                               "exchange fails", "exchange failure", "exchange collapse",
+                               "bankrupt", "bankruptcy", "insolvency", "insolvent",
+                               "withdrawal freeze", "freezes withdrawals", "froze withdrawals",
+                               "halted withdrawals", "halts withdrawals", "withdrawals suspended",
+                               "suspends withdrawals", "withdrawal pause", "paused withdrawals",
+                               "depeg", "depegs", "depegged", "de-peg", "de-pegged",
+                               "loses peg", "lost peg", "lost its peg",
+                               "broke peg", "broke its peg", "stablecoin depeg"),
+      ("crypto", "bitcoin", "btc", "exchange", "defi", "wallet", "token", "stablecoin", "usdt", "usdc")),
+    (EventType.CRYPTO_ADOPTION, ("retail demand", "institutional demand",
+                                 "institutional adoption", "corporate adoption",
+                                 "sovereign adoption", "spot demand",
+                                 "mainstream adoption"),
+      ("bitcoin", "btc", "crypto", "ethereum", "eth", "digital asset")),
+    # Removed liquidation, whale, exchange-flow, and stablecoin mint/redeem rules (Step 2).
     # STEP 4a: CRYPTO_REGULATION used to sit HERE, ahead of the signed
     # REGULATION_CLAMP / REGULATION_CLARITY rules, and its trigger list began
     # with the bare token "sec". That meant an SEC filing header, an FT letter
@@ -616,15 +596,6 @@ EVENT_SIGNALS: tuple[tuple[EventType, tuple[str, ...], tuple[str, ...]], ...] = 
     # gold-ETF headline fired TWO event types and was summed twice through
     # resolve(). GOLD_ETF_FLOW_IN/OUT carry the sign themselves, so the
     # unsigned GOLD_ETF_FLOW is now never detected.
-    # ---- Gold-specific microstructure / derivatives mechanisms (intraday) ----
-    (EventType.GOLD_FUNDING_RATE_SPIKE, ("gold funding rate spike", "gold funding rate surges", "gold funding rate spikes", "negative gold funding", "gold funding turned negative"), ("gold", "xau", "comex", "futures")),
-    (EventType.GOLD_FUNDING_RATE_RESET, ("gold funding rate reset", "gold funding rate normalizes", "gold funding rate normalised", "gold funding back to neutral"), ("gold", "xau", "comex", "futures")),
-    (EventType.GOLD_OPEN_INTEREST_SURGE, ("gold open interest surge", "gold open interest spikes", "gold oi surge", "gold oi spike", "gold open interest jumps"), ("gold", "xau", "comex", "futures")),
-    (EventType.GOLD_OPEN_INTEREST_DROP, ("gold open interest drop", "gold open interest falls", "gold oi drop", "gold oi falls", "gold open interest decline"), ("gold", "xau", "comex", "futures")),
-    (EventType.GOLD_LONG_LIQUIDATION, ("gold long liquidation", "gold longs liquidated", "gold long liquidations", "gold longs wiped", "gold long positions liquidated"), ("gold", "xau", "comex", "futures")),
-    (EventType.GOLD_SHORT_SQUEEZE, ("gold short squeeze", "gold shorts squeezed", "gold short covering", "gold shorts cover"), ("gold", "xau", "comex", "futures")),
-    (EventType.GOLD_EXCHANGE_INFLOW, ("gold exchange inflow", "gold exchange inflows", "comex inflow", "gold inflow", "gold deposits surge"), ("gold", "xau", "comex", "etf", "vault")),
-    (EventType.GOLD_EXCHANGE_OUTFLOW, ("gold exchange outflow", "gold exchange outflows", "comex outflow", "gold outflow", "gold withdrawals surge"), ("gold", "xau", "comex", "etf", "vault")),
 (EventType.GOLD_ETF_FLOW_IN, ("gold etf inflow", "gold etf inflows", "gld inflow", "gld inflows", "gold fund inflow", "gold fund inflows", "etf inflow", "etf inflows"), ("gold", "xau", "gld")),
     (EventType.GOLD_ETF_FLOW_OUT, ("gold etf outflow", "gold etf outflows", "gld outflow", "gld outflows", "gold fund outflow", "gold fund outflows", "gold etf redemption", "gold etf redemptions", "etf outflow", "etf outflows"), ("gold", "xau", "gld")),
     (EventType.CENTRAL_BANK_GOLD_BUYING, ("central bank buying", "central bank buys", "central bank purchase", "reserve accumulation", "gold reserves rise", "official sector buying", "cb buying", "central bank gold buying"), ("gold", "xau", "reserves", "central bank")),
@@ -646,7 +617,7 @@ EVENT_SIGNALS: tuple[tuple[EventType, tuple[str, ...], tuple[str, ...]], ...] = 
                          "risk appetite eases higher"), ()),
     (EventType.RISK_OFF, ("risk-off", "risk aversion", "flight to quality",
                           "panic selling", "safe haven demand",
-                          "safe-haven demand"), ()),
+                          "safe-haven demand", "haven demand"), ()),
 (EventType.CHINA_DEMAND, ("china", "chinese", "beijing", "yuan", "caixin",
                                  "shanghai", "renminbi", "pboc"),
       ("pmi", "factory", "manufacturing", "industrial", "output", "exports",
@@ -699,35 +670,7 @@ EVENT_SIGNALS: tuple[tuple[EventType, tuple[str, ...], tuple[str, ...]], ...] = 
       "renewable", "renewables", "clean energy", "green energy",
       "net zero", "net-zero", "climate target", "emissions target",
       "copper demand", "copper supply"), ()),
-    # ---- Item 4: gold-silver ratio. ----
-    # When the ratio is historically HIGH, gold is expensive relative to silver,
-    # so money rotates into the cheaper metal: that is bullish XAGUSD. The
-    # ratio itself is a price relationship, not a news event, so it is detected
-    # from the wording and given its own event type with a fixed bullish sign
-    # for silver. Detection requires a ratio word; direction is data here.
-    (EventType.GOLD_SILVER_RATIO_HIGH,
-     ("gold silver ratio", "gold-to-silver ratio", "gold/silver ratio",
-      "gold silver ratio high", "ratio elevated", "ratio at historic highs",
-      "ratio hits record", "ratio record high", "ratio peaks",
-      "ratio spikes", "ratio surge", "gold silver ratio spike",
-      "gold silver ratio surge", "ratio above 80", "ratio above 90",
-      "ratio above 100", "gold silver spread widens",
-      "gold silver spread widening", "gold outperforms silver",
-      "gold outperforming silver", "silver lags gold", "silver lagging gold",
-      "silver cheap relative to gold", "silver looks cheap vs gold",
-      "silver undervalued vs gold", "silver cheap vs gold",
-      "ratio mean reversion", "ratio reversion", "ratio normalises",
-      "ratio normalization", "ratio to revert", "ratio to mean revert",
-      "ratio to normalise", "ratio to normalize"), ()),
-    (EventType.GOLD_SILVER_RATIO_LOW,
-     ("gold silver ratio low", "gold-to-silver ratio low",
-      "ratio compressed", "ratio compression", "ratio tight",
-      "ratio at historic lows", "ratio record low", "ratio lows",
-      "gold silver ratio falls", "gold silver ratio drops",
-      "ratio narrows", "ratio narrowing", "silver outperforms gold",
-      "silver outperforming gold", "silver leads gold", "silver leading gold",
-      "gold lags silver", "gold lagging silver", "gold cheap vs silver",
-      "ratio below 60", "ratio below 70", "ratio below 50"), ()),
+    # GOLD_SILVER_RATIO_* removed (Step 2: price ratios are price-derived, not news).
     (EventType.COMMODITY_SUPPLY, ("mine", "mining", "refinery", "gold supply",
                                   "silver supply", "opec cuts"), ()),
     # Oil supply/demand. Ordered BEFORE COMMODITY_SUPPLY because these carry the
@@ -834,25 +777,7 @@ EVENT_SIGNALS: tuple[tuple[EventType, tuple[str, ...], tuple[str, ...]], ...] = 
                                 "swaps imply", "rate path repricing",
                                 "repricing the rate path"),
      ()),
-    (EventType.STOCK_RALLY, ("stocks rally", "stock rally", "equities surge",
-                             "equity surge", "s&p 500 rises", "s&p rises",
-                             "spx rises", "nasdaq rises", "record highs",
-                             "all-time highs", "stock market rally",
-                             "bull market", "melt-up", "market surge"), ()),
-    (EventType.STOCK_PLUNGE, ("stocks plunge", "stock plunge", "equities plunge",
-                              "equity plunge", "s&p 500 falls", "s&p falls",
-                              "spx falls", "nasdaq falls", "market crash",
-                              "crash", "sell-off", "selloff", "bear market",
-                              "market plunge", "plunge"), ()),
-    # VIX is equity-specific: it is the S&P 500's implied-volatility gauge.
-    (EventType.VIX_SPIKE, ("vix spikes", "vix spike", "vix surges", "vix surge",
-                           "vix rises", "vix rose", "vix higher",
-                           "fear gauge", "fear index", "vol spike",
-                           "volatility spike", "volatility surge"), ()),
-    (EventType.VIX_COMPRESSION, ("vix falls", "vix fell", "vix eases",
-                                 "vix declines", "vix lower", "vix calm",
-                                 "volatility eases", "volatility falls",
-                                 "fear gauge eases"), ()),
+    # STOCK_RALLY, STOCK_PLUNGE, VIX_SPIKE, and VIX_COMPRESSION removed (Step 2).
     (EventType.CORP_EARNINGS_SEASON, ("earnings season", "reporting season",
                                       "corporate earnings", "c-suite guidance",
                                       "management guidance"), ()),
@@ -1013,22 +938,21 @@ def detect_event_types(text: str, category: NewsCategory) -> list:
     classified as DOVISH_POLICY - reading a hawkish statement as bullish.
     """
     from app.analysis.event_polarity import resolve_all
-    from app.analysis.text_quality import neutralise_on_negation
+    from app.analysis.text_quality import (
+        is_pure_price_derived,
+        neutralise_on_negation,
+        strip_fx_pair_quotes,
+    )
 
-    lowered = neutralise_on_negation(text or "").lower()
+    cleaned = strip_fx_pair_quotes(neutralise_on_negation(text or ""))
+    lowered = cleaned.lower()
     found = []
     for event_type, any_of, qualifier in EVENT_SIGNALS:
-        # ``qualifier`` is an ANY-of guard, not an ALL-of requirement: a story
-        # naming "bitcoin" satisfies it, and requiring "bitcoin" AND "btc" AND
-        # "crypto" together would mean no story ever qualified.
         if qualifier and not _has_any(lowered, qualifier):
             continue
         if _has_any(lowered, any_of):
             found.append(event_type)
 
-    # Polarity resolution runs AFTER the phrase list so it can OVERRIDE a
-    # polarity-blind phrase match. A bare "risk appetite" phrase must not beat
-    # the verb that says it faded.
     for name in resolve_all(lowered):
         try:
             resolved = EventType(name)
@@ -1038,8 +962,8 @@ def detect_event_types(text: str, category: NewsCategory) -> list:
             found.append(resolved)
 
     if not found:
-        # Fallback only to a directionless event. A headline we cannot place
-        # gets a neutral mechanism, never an invented one.
+        if is_pure_price_derived(text, has_news_event=False):
+            return []
         fallback = CATEGORY_FALLBACK.get(category)
         if fallback is not None:
             found.append(fallback)
@@ -1065,7 +989,6 @@ def resolve(text: str, category: NewsCategory,
     DRIVER_RANKINGS in config) scales the contribution - top driver = 1.0,
     second = 0.9, etc. Applied ONCE in the weight path.
     """
-    from app.analysis.event_polarity import direct_asset_moves
     from app.analysis.text_quality import neutralise_on_negation
     from app.config import DRIVER_RANKINGS
 
@@ -1078,38 +1001,26 @@ def resolve(text: str, category: NewsCategory,
         event_types = [e for e in event_types
                        if e is not EventType.GEOPOLITICAL_DEESCALATION]
 
-    # If a specific event type (not GENERAL_MACRO) is detected, enforce a
-    # minimum cue magnitude of 0.30 so that the signal has sufficient weight.
-    specific_event = any(et != EventType.GENERAL_MACRO for et in event_types)
-    if specific_event:
-        cue_magnitude = max(cue_magnitude if cue_magnitude is not None else 0.0, 0.30)
-
     # NEWS-ONLY bias (Task 2): the price-action flag no longer damps the
     # scale. Field `priced_in` stays on the schema but is a constant False
     # and never enters any weight/score math.
     priced_in_flag = False
     if cue_magnitude is None:
         cue_magnitude = measure_cue_magnitude(text)
+    # If a specific event type (not GENERAL_MACRO) is detected, enforce a
+    # minimum cue magnitude of 0.30 so that the signal has sufficient weight.
+    specific_event = any(et != EventType.GENERAL_MACRO for et in event_types)
+    if specific_event:
+        cue_magnitude = max(float(cue_magnitude), 0.30)
     scale = max(0.0, min(1.5, float(cue_magnitude)))
 
-    # A headline naming the asset's OWN price ("gold rose") is a direct
-    # statement about that asset. It is resolved FIRST and carried through the
-    # empty-mechanism path below, because "Gold rose" matches no macro event at
-    # all and previously exited here with a silent NEUTRAL / 0.0.
     lowered = neutralise_on_negation(text or "").lower()
-    direct = direct_asset_moves(lowered)
 
     if not event_types:
         out: dict = {}
         for asset in Asset:
-            sign = direct.get(asset.value, 0)
-            direction = (Direction.NEUTRAL if sign == 0
-                         else Direction.BULLISH if sign > 0
-                         else Direction.BEARISH)
-            # NEWS-ONLY bias (Task 2): no price-action damping; constant flag.
-            base = 1.0
             out[asset] = ResolvedImpact(
-                asset, direction, sign, base if sign else 0.0, None, scale,
+                asset, Direction.NEUTRAL, 0, 0.0, None, scale,
                 priced_in_flag)
         return out
 
@@ -1129,9 +1040,7 @@ def resolve(text: str, category: NewsCategory,
             if (event_type in _DEMAND_EVENTS
                     and any(contains_plural(lowered, v) for v in _DEMAND_DOWN_VERBS)):
                 sign = -sign
-            if event_type in (EventType.BTC_ETF_FLOW, EventType.GOLD_ETF_FLOW,
-                           EventType.BTC_EXCHANGE_INFLOW, EventType.BTC_EXCHANGE_OUTFLOW,
-                           EventType.BTC_STABLECOIN_MINT, EventType.BTC_STABLECOIN_REDEEM):
+            if event_type in (EventType.BTC_ETF_FLOW, EventType.GOLD_ETF_FLOW):
                 if flow_sign != 0:
                     sign = flow_sign
                 else:
@@ -1159,16 +1068,4 @@ def resolve(text: str, category: NewsCategory,
         out[asset] = ResolvedImpact(
             asset, Direction.BULLISH if sign > 0 else Direction.BEARISH,
             sign, min(1.5, abs(signed)), dominant, scale, priced_in_flag)
-
-    # Re-assert the direct-asset override: a headline naming the asset's OWN
-    # price ("gold rose") is a direct statement about that asset and outranks any
-    # macro mechanism read from the surrounding text.
-    for name, asset_sign in direct.items():
-        asset = Asset(name)
-        direction = Direction.BULLISH if asset_sign > 0 else Direction.BEARISH
-        # NEWS-ONLY bias (Task 2): no price-action damping; constant flag.
-        floor = 1.0
-        out[asset] = ResolvedImpact(
-            asset, direction, asset_sign, max(floor, out[asset].magnitude),
-            out[asset].dominant, scale, priced_in_flag)
     return out

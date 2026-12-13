@@ -34,7 +34,7 @@ CATEGORY_KEYWORDS: dict[NewsCategory, list[str]] = {
                                  "risk appetite", "risk mood", "risk tone",
                                  "safe haven",
                                  "flight to quality", "investor sentiment", "panic",
-                                 "risk aversion", "volatility", "vix"],
+                                 "risk aversion"],
     NewsCategory.ETF_FLOWS: ["etf", "gold fund", "gld", "flows", "holdings", "inflow",
                              "outflow", "reserves"],
     NewsCategory.COMMODITY_SUPPLY_DEMAND: ["gold supply", "mine", "mining", "bullion",

@@ -53,7 +53,7 @@ DIRECT_MENTION: dict[Asset, tuple[str, ...]] = {
     Asset.EQUITY: ("s&p 500", "s&p", "spx", "sp500", "nasdaq", "ndx",
                    "dow jones", "dow", "wall street", "us stocks",
                    "stock market", "equities", "equity market",
-                   "russell 2000", "russell", "vix"),
+                   "russell 2000", "russell"),
     Asset.OIL: ("oil", "crude", "wti", "brent", "opec", "energy prices",
                 "crude oil", "us oil", "west texas"),
 }

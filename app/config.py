@@ -1029,6 +1029,7 @@ DRIVER_RANKINGS: dict[str, dict[str, float]] = {
         "RISK_OFF": 1.00,            # top driver: risk-off = bearish btc
         "GOLD_ETF_FLOW": 0.05,
         "BTC_ETF_FLOW": 1.00,        # top driver: ETF flows
+        "CRYPTO_ADOPTION": 0.90,     # institutional/retail demand & adoption
         "CRYPTO_REGULATION": 1.00,   # top driver: regulation
         "CRYPTO_LIQUIDATION": 1.00,  # top driver: liquidations
         "CRYPTO_HACK": 1.00,  # top driver: exchange hacks

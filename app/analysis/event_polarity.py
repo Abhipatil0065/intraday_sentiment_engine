@@ -77,7 +77,7 @@ UP_VERBS: tuple[str, ...] = (
 DOWN_VERBS: tuple[str, ...] = (
     "fall", "falls", "falling", "fell", "drop", "drops", "dropped",
     "lower", "down", "decline", "declines", "declined", "slide", "slides",
-    "slid", "slip", "slips", "slipped", "weaken", "weakens", "weakened",
+    "slid", "slip", "slips", "slipped", "dip", "dips", "dipped", "weaken", "weakens", "weakened",
     "lose", "loses", "lost", "sink", "sinks", "sank", "plunge", "plunges",
     "plunged", "tumble", "tumbles", "tumbled", "spike", "spikes", "spiked",
     "deteriorate", "deteriorates", "deteriorated", "worsen", "worsens",
@@ -199,7 +199,7 @@ POLARITY_PAIRS: tuple[PolarityPair, ...] = (
                     "spreads", "vanishes", "evaporates", "evaporated",
                     "sinks", "sank", "weakens", "weakened", "slips",
                     "slipped", "dampens", "dampened"),
-        fixed_positive=("risk-on", "stocks rally", "risk appetite improves"),
+        fixed_positive=("risk-on", "risk appetite improves"),
         fixed_negative=("risk-off", "risk aversion", "flight to quality",
                         "panic selling", "safe haven demand",
                         "safe-haven demand"),
@@ -316,9 +316,12 @@ def resolve_pair(lowered: str, pair: PolarityPair) -> str | None:
 
 def resolve_all(lowered: str) -> list:
     """EventType names implied by polarity, in table order."""
+    from app.analysis.text_quality import strip_fx_pair_quotes
+
+    cleaned = strip_fx_pair_quotes(lowered or "").lower()
     out: list = []
     for pair in POLARITY_PAIRS:
-        name = resolve_pair(lowered, pair)
+        name = resolve_pair(cleaned, pair)
         if name and name not in out:
             out.append(name)
     return out
@@ -354,35 +357,5 @@ _FLOW_CONTEXT = (
 
 
 def direct_asset_moves(lowered: str) -> dict:
-    """
-    Assets whose OWN price is the subject of a directional verb.
-
-    Returns {asset_name: +1|-1}. An asset whose verb is missing, ambiguous, or
-    attached to a flow noun is simply absent, so the caller leaves the normal
-    transmission-map verdict in place.
-    """
-    tokens = _tokens(lowered)
-    out: dict = {}
-    for asset, subjects in ASSET_PRICE_SUBJECTS.items():
-        up_hits = down_hits = 0
-        for subject in subjects:
-            words = subject.split()
-            for i in range(len(tokens) - len(words) + 1):
-                if not all(contains_cue(tokens[i + k], words[k])
-                           for k in range(len(words))):
-                    continue
-                # A flow noun ANYWHERE between the asset and its verb means the
-                # verb belongs to the flow, not to the price: "gold ETF HOLDINGS
-                # rose" is an inflow story, not a statement that gold rose.
-                trailing = tokens[i + len(words):i + len(words)
-                                   + VERB_WINDOW_TOKENS]
-                if any(contains_cue(w, f) for w in trailing
-                       for f in _FLOW_CONTEXT):
-                    continue
-                up_hits += _scan_verbs(tokens, i, len(words), UP_VERBS)
-                down_hits += _scan_verbs(tokens, i, len(words), DOWN_VERBS)
-        if up_hits and not down_hits:
-            out[asset] = 1
-        elif down_hits and not up_hits:
-            out[asset] = -1
-    return out
+    """Price-move override removed (Step 2): price moves never set sentiment."""
+    return {}

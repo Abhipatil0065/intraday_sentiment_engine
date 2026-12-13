@@ -374,8 +374,8 @@ ASSET_CUES: dict = {
     # session view is not left guessing from the bitcoin cues. Earnings, index
     # flows, the VIX and the broad equity vocabulary are equity's own drivers.
     Asset.EQUITY: ("s&p", "spx", "nasdaq", "dow", "stocks", "equit", "earnings",
-                   "revenue", "profit", "guidance", "vix", "wall street",
-                   "index", "etf", "sector", "rally", "plunge", "risk-on",
+                   "revenue", "profit", "guidance", "wall street",
+                   "index", "etf", "sector", "risk-on",
                    "risk-off", "hawkish", "dovish", "fed", "rate", "yield",
                    "dollar", "inflation", "jobs", "payrolls", "growth"),
     # Crude oil's own drivers: OPEC, supply, inventories, USD, geopolitics.
@@ -429,12 +429,12 @@ def _apply_subject_inversion(lowered: str, bull: float, bear: float) -> tuple:
         bull = max(0.0, bull - 2.0)
         bear += 2.0
     for _ in re.finditer(
-        r"\b(gold|silver|bitcoin|btc)\b[^.;]{0,24}?"
-        r"\b(fall\w*|fell|drop\w*|slump\w*|tumble\w*|decline\w*|sink\w*)\b",
+        r"\b(yields?|treasur\w*|dollar|usd|dxy|currency)\b[^.;]{0,24}?"
+        r"\b(fall\w*|fell|drop\w*|decline\w*|sink\w*|dip\w*|ease\w*|soften\w*|retreat\w*)\b",
         lowered,
     ):
-        bull = max(0.0, bull - 2.0)
-        bear += 2.0
+        bear = max(0.0, bear - 2.0)
+        bull += 2.0
     return bull, bear
 
 
@@ -464,9 +464,9 @@ def _asset_evidence(text: str, asset: Asset) -> tuple:
     for phrase, _w in list(BULLISH_CUES) + list(BEARISH_CUES):
         if phrase in lowered and any(cue in phrase for cue in relevant):
             drivers.append(phrase)
-    if not drivers:
-        # Fall back to the macro families actually present in the report.
-        drivers = [c for c in relevant if c in lowered][:3]
+    if len(drivers) < 3:
+        # Supplement with macro families actually present in the report.
+        drivers.extend(c for c in relevant if c in lowered)
 
     return float(bull), float(bear), list(dict.fromkeys(drivers))[:4]
 
