@@ -58,7 +58,7 @@ from pathlib import Path
 
 CORPUS_PATH = Path(__file__).resolve().parent / "headlines.jsonl"
 
-ASSETS = ("XAUUSD", "XAGUSD", "BTCUSD", "EQUITY")
+ASSETS = ("XAUUSD", "XAGUSD", "BTCUSD", "EQUITY", "USOIL")
 VALID_DIRECTIONS = {"BULLISH", "BEARISH", "MIXED", "NEUTRAL"}
 REQUIRED_FIELDS = (
     "id", "group", "title", "published_at", "source",
@@ -352,7 +352,7 @@ def check_case(result: RowResult) -> list:
 
     # 1. event-type set, compared as a SET so ordering is irrelevant but
     #    membership is exact: no missing types, no extras.
-    if result.event_types != want_events:
+    if set(result.event_types) != set(want_events):
         failures.append(Failure(
             case_id=case.id, asset=case.expected_asset,
             what="event types",
