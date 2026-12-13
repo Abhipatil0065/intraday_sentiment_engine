@@ -492,7 +492,15 @@ def cluster_signals(signals: list, window_hours: float = 0.5) -> list:
                 event_matched = False
                 if s.direction == rep.direction:
                     if s_key is not None and s_key == rep_key:
-                        event_matched = True
+                        from app.analysis.event_deduplication import (
+                            _compatible_macro_release,
+                            extract_macro_release_subseries,
+                        )
+                        sig_s = extract_macro_release_subseries(s.title)
+                        sig_rep = extract_macro_release_subseries(rep.title)
+                        # Headline vs Core (and distinct countries) stay separate; MoM/YoY of same measure may cluster
+                        if sig_s is None or sig_rep is None or (sig_s[0] == sig_rep[0] and sig_s[1] == sig_rep[1] and (not sig_s[3] or not sig_rep[3] or sig_s[3] == sig_rep[3])):
+                            event_matched = True
                 if similarity >= 0.72 or event_matched:  # 0.72 = dedup threshold
                     cluster.append(s)
                     matched = True

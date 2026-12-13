@@ -1868,6 +1868,9 @@ async def run_once() -> IngestStats:
     """
     global _running, _last_update, _last_successful_tick, _news_since_update, _calendar_signals, _calendar_events, _tick_started_at
 
+    from app.database import assert_not_live_db
+    assert_not_live_db()
+
     if _running:
         log.debug("Pipeline already running; skipping this tick")
         return IngestStats(errors=["pipeline already running"])

@@ -35,6 +35,79 @@ _NUM_RE = re.compile(r"\d+(?:[.,]\d+)?%?")
 _PUNCT_RE = re.compile(r"[^\w\s]")
 _WORD_RE = re.compile(r"[a-z0-9]+")
 
+_MACRO_BASE_SERIES: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("cpi", re.compile(r"\bcpi\b|consumer price", re.IGNORECASE)),
+    ("ppi", re.compile(r"\bppi\b|producer price", re.IGNORECASE)),
+    ("pce", re.compile(r"\bpce\b", re.IGNORECASE)),
+    ("gdp", re.compile(r"\bgdp\b", re.IGNORECASE)),
+    ("nfp", re.compile(r"\b(?:nonfarm|non-farm|nfp)\b|\bpayrolls?\b", re.IGNORECASE)),
+)
+_CADENCE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("mom", re.compile(r"\b(?:mom|m/m|monthly)\b", re.IGNORECASE)),
+    ("yoy", re.compile(r"\b(?:yoy|y/y|annual)\b", re.IGNORECASE)),
+    ("qoq", re.compile(r"\b(?:qoq|q/q|quarterly)\b", re.IGNORECASE)),
+)
+_COUNTRY_TAGS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("US", re.compile(r"(?<!\w)(?:u\.s\.a?|us|united states|american|bls)(?!\w)", re.IGNORECASE)),
+    ("UK", re.compile(r"(?<!\w)(?:u\.k\.|uk|united kingdom|britain|british|ons)(?!\w)", re.IGNORECASE)),
+    ("EU", re.compile(r"(?<!\w)(?:eurozone|euro area|eu|ecb)(?!\w)", re.IGNORECASE)),
+    ("DE", re.compile(r"(?<!\w)(?:germany|german)(?!\w)", re.IGNORECASE)),
+    ("JP", re.compile(r"(?<!\w)(?:japan|japanese|tokyo)(?!\w)", re.IGNORECASE)),
+    ("CN", re.compile(r"(?<!\w)(?:china|chinese)(?!\w)", re.IGNORECASE)),
+    ("CA", re.compile(r"(?<!\w)(?:canada|canadian)(?!\w)", re.IGNORECASE)),
+)
+
+
+def extract_macro_release_subseries(title: str) -> tuple[str, str, str | None, str] | None:
+    """Return ``(series, scope, cadence, country)`` for named macro prints, or ``None``.
+
+    Prevents Headline CPI, Core CPI, Supercore CPI, MoM and YoY (and distinct
+    countries) from collapsing onto a single ingest event before scoring.
+    """
+    text = (title or "").lower()
+    base = None
+    for name, pat in _MACRO_BASE_SERIES:
+        if pat.search(text):
+            base = name
+            break
+    if base is None:
+        return None
+    if re.search(r"\bsupercore\b|super-core", text):
+        scope = "supercore"
+    elif re.search(r"\bcore\b|ex[-\s]*(?:food|energy)", text):
+        scope = "core"
+    else:
+        scope = "headline"
+    cadence = None
+    for cad, pat in _CADENCE_PATTERNS:
+        if pat.search(text):
+            cadence = cad
+            break
+    country = ""
+    for code, pat in _COUNTRY_TAGS:
+        if pat.search(text):
+            country = code
+            break
+    return (base, scope, cadence, country)
+
+
+def _compatible_macro_release(a: tuple[str, str, str | None, str] | None,
+                              b: tuple[str, str, str | None, str] | None) -> bool:
+    if a is None or b is None:
+        return True
+    if a[0] != b[0]:
+        return False
+    if a[1] != b[1]:  # headline vs core vs supercore stay separate
+        return False
+    if a[2] is not None and b[2] is not None and a[2] != b[2]:  # MoM vs YoY vs QoQ stay separate
+        return False
+    if (a[2] is None) != (b[2] is None):
+        # One headline specifies MoM/YoY cadence while the other does not
+        return False
+    if a[3] and b[3] and a[3] != b[3]:
+        return False
+    return True
+
 
 def normalise_tokens(title: str) -> set[str]:
     text = _NUM_RE.sub(" ", title.lower())
@@ -110,9 +183,12 @@ class EventDeduplicator:
             now = published_at
         self._prune(now)
         tokens = normalise_tokens(title)
+        rel_sig = extract_macro_release_subseries(title)
 
         best_key, best_title, best_score = None, None, 0.0
         for ev_tokens, key, ev_title, _ts in self._events:
+            if not _compatible_macro_release(rel_sig, extract_macro_release_subseries(ev_title)):
+                continue
             jac = similarity(tokens, ev_tokens)
             cont = _containment(tokens, ev_tokens)
             # Blend: containment rescues headline padding, Jaccard avoids

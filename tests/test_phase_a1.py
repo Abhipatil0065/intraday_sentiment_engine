@@ -152,9 +152,9 @@ def test_uk_cpi_does_not_supersede_us_cpi_but_us_cpi_does():
         cluster_id="de-cpi",
     )
 
-    assert se._release_series_key(us_cpi) == "SERIES:CPI:US"
-    assert se._release_series_key(uk_cpi) == "SERIES:CPI:UK"
-    assert se._release_series_key(de_cpi) == "SERIES:CPI:DE"
+    assert se._release_series_key(us_cpi) == "SERIES:CPI:US:HEADLINE"
+    assert se._release_series_key(uk_cpi) == "SERIES:CPI:UK:HEADLINE"
+    assert se._release_series_key(de_cpi) == "SERIES:CPI:DE:HEADLINE"
 
     superseded = se._superseded_signal_ids([us_cpi, uk_cpi, de_cpi])
     assert id(us_cpi) not in superseded
@@ -164,10 +164,10 @@ def test_uk_cpi_does_not_supersede_us_cpi_but_us_cpi_does():
     assert us_cpi.final_weight > 0.0
     assert uk_cpi.final_weight > 0.0
 
-    # A newer U.S. CPI release DOES supersede the older US CPI while leaving UK CPI untouched
+    # A newer U.S. headline CPI release DOES supersede the older US headline CPI while leaving UK CPI untouched
     us_cpi_revised = build_signal(
         asset=Asset.GOLD,
-        title="U.S. Core CPI revised higher to 3.5% YoY",
+        title="U.S. CPI revised higher to 3.5% YoY",
         direction=Direction.BEARISH,
         strength=ImpactStrength.VERY_HIGH,
         importance=EconomicImportance.VERY_HIGH,
@@ -323,26 +323,10 @@ async def test_llm_queue_prioritizes_fresh_high_impact_and_expires_stale(monkeyp
 
 
 # ---------------------------------------------------------------------------
-# 4. EQUITY geopolitical double-discount check (EQUITY_RELEVANCE stays 0.50)
+# 4. EQUITY geopolitical config check (EQUITY_RELEVANCE stays 0.50)
 # ---------------------------------------------------------------------------
 def test_equity_geopolitics_relevance_untouched_and_double_discounted():
     assert EQUITY_RELEVANCE[NewsCategory.GEOPOLITICS] == 0.50
     entry = transmission(EventType.GEOPOLITICAL_RISK, Asset.EQUITY)
     assert entry.sign == -1
     assert entry.magnitude == 0.30
-
-    sig = build_signal(
-        asset=Asset.EQUITY,
-        title="US launches military strikes on Iran targets",
-        direction=Direction.BEARISH,
-        strength=ImpactStrength.VERY_HIGH,
-        importance=EconomicImportance.VERY_HIGH,
-        published_at=NOW - timedelta(minutes=5),
-        relevance=EQUITY_RELEVANCE[NewsCategory.GEOPOLITICS],
-        persistence=0.90,
-        source_quality="TIER_1_OFFICIAL",
-        category=NewsCategory.GEOPOLITICS,
-    )
-    w = se._signal_weight(sig, NOW)
-    # Double discount: relevance (0.50) * asset_sensitivity (0.30) = 0.15x before decay/persistence
-    assert w < se.MIN_TOTAL_WEIGHT

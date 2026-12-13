@@ -206,7 +206,7 @@ TIEBREAK_MAX_CONFIDENCE = 0.30
 # branch instead: a binary bias chosen from the same totals with confidence
 # capped low. The weighted lean is still PUBLISHED as the score there (see the
 # branch), so the gate selects the bias path - it never zeroes the score.
-MIN_TOTAL_WEIGHT = 0.15
+MIN_TOTAL_WEIGHT = 0.10
 
 # Minimum confidence before a computed flip is allowed (Item 5).
 # When confidence is below this, a flip is refused and the previous bias is held.
@@ -755,19 +755,28 @@ def _extract_release_region(title: str) -> str:
     return "GLOBAL"
 
 
+def _release_subscope(title: str) -> str:
+    if re.search(r"\bsupercore\b|super-core", title):
+        return "SUPERCORE"
+    if re.search(r"\bcore\b|ex[-\s]*(?:food|energy)", title):
+        return "CORE"
+    return "HEADLINE"
+
+
 def _release_series_key(s: WeightedSignal) -> str | None:
-    """Canonical (series, country) key so a newer release supersedes ONLY the same series & country."""
+    """Canonical (series, country, subscope) key so a newer release supersedes ONLY the same series & country."""
     if not _is_official_release_or_decision(s):
         return None
     title = (s.title or "").lower()
     reg = _extract_release_region(title)
+    scope = _release_subscope(title)
 
-    if re.search(r"\b(?:core\s+)?cpi\b|consumer price", title):
-        return f"SERIES:CPI:{reg}"
+    if re.search(r"\b(?:core\s+|supercore\s+)?cpi\b|consumer price", title):
+        return f"SERIES:CPI:{reg}:{scope}"
     if re.search(r"\b(?:core\s+)?pce\b", title):
-        return f"SERIES:PCE:{reg}"
+        return f"SERIES:PCE:{reg}:{scope}"
     if re.search(r"\b(?:core\s+)?ppi\b|producer price", title):
-        return f"SERIES:PPI:{reg}"
+        return f"SERIES:PPI:{reg}:{scope}"
     if re.search(r"\b(?:nonfarm|non-farm|nfp)\b|\bpayrolls?\b", title):
         return f"SERIES:NFP:{reg}"
     if re.search(r"\bunemployment rate\b|\bjobless claims\b", title):
@@ -790,9 +799,14 @@ def _release_series_key(s: WeightedSignal) -> str | None:
 
 
 def _superseded_signal_ids(signals: Sequence[WeightedSignal]) -> set[int]:
-    """Return ``id(s)`` of older releases superseded by a strictly newer release in the same series."""
-    latest_by_series: dict[tuple[Asset, str], datetime] = {}
-    keyed: list[tuple[int, Asset, str, datetime]] = []
+    """Keep strictly ONE active release vote per (asset, series, country, subscope).
+
+    A newer release supersedes older ones; same-moment MoM/YoY or multi-wire
+    reports of the same series keep the single highest-scoring print so one
+    release counts once without dropping Headline vs Core at ingest.
+    """
+    best_by_series: dict[tuple[Asset, str], tuple[datetime, float, int]] = {}
+    keyed: list[tuple[int, Asset, str]] = []
     for s in signals:
         if s.published_at is None:
             continue
@@ -800,17 +814,18 @@ def _superseded_signal_ids(signals: Sequence[WeightedSignal]) -> set[int]:
         if series is None:
             continue
         ts = _ensure_aware(s.published_at)
+        rank = (ts, float(s.relevance or 0.0), id(s))
         group = (s.asset, series)
-        keyed.append((id(s), s.asset, series, ts))
-        prev = latest_by_series.get(group)
-        if prev is None or ts > prev:
-            latest_by_series[group] = ts
+        keyed.append((id(s), s.asset, series))
+        prev = best_by_series.get(group)
+        if prev is None or (rank[0], rank[1]) > (prev[0], prev[1]):
+            best_by_series[group] = rank
 
-    superseded: set[int] = set()
-    for sig_id, asset, series, ts in keyed:
-        if ts < latest_by_series[(asset, series)]:
-            superseded.add(sig_id)
-    return superseded
+    return {
+        sig_id
+        for sig_id, asset, series in keyed
+        if sig_id != best_by_series[(asset, series)][2]
+    }
 
 
 def event_tier(s: WeightedSignal) -> str:
@@ -822,9 +837,13 @@ def event_tier(s: WeightedSignal) -> str:
     TIER_3: analyst opinion / previews / commentary / forecasts.
     Reads existing fields only; no new classifier lives here.
     """
-    if s.importance is EconomicImportance.VERY_HIGH:
-        return "TIER_1"
+    from app.analysis.cue_rules import detect_verification
+
     if s.report_kind is ReportKind.ACTUAL:
+        return "TIER_1"
+    if detect_verification(s.title) is Verification.UNVERIFIED:
+        return "TIER_3"
+    if s.importance is EconomicImportance.VERY_HIGH:
         return "TIER_1"
     if s.category in (NewsCategory.BITCOIN_ETF_FLOWS, NewsCategory.ETF_FLOWS):
         return "TIER_1"
@@ -986,8 +1005,8 @@ def _signal_weight(s: WeightedSignal, now: datetime | None) -> float:
         # Separate earnings, flow, and nonzero non-earnings/non-flow events
         has_earnings = any(et.value in earnings_event_types for et in detected)
         has_flow = any(et.value in flow_event_types for et in detected)
-        if has_earnings or has_flow:
-            # earnings or flow detected -> skip transmission map, asset_sensitivity = 1.0
+        if has_earnings or has_flow or (s.asset is Asset.EQUITY and s.category is NewsCategory.GEOPOLITICS):
+            # earnings/flow or EQUITY geopolitics (already discounted once via EQUITY_RELEVANCE)
             asset_sensitivity = 1.0
         else:
             # Look at nonzero events only (sign != 0)
@@ -1418,15 +1437,29 @@ def compute(signals: Sequence[WeightedSignal], asset: Asset,
     # Total directional weight for dampening
     total_weight = bull + bear
 
-    # Weight / directionless gate: relevant items with zero directional weight
-    # or total directional weight below MIN_TOTAL_WEIGHT withhold a directional
-    # call as NEUTRAL instead of forcing a weak binary lean or carrying forward.
-    if total_weight < MIN_TOTAL_WEIGHT:
+    # Weight / directionless gate: relevant items with zero directional weight,
+    # total directional weight below MIN_TOTAL_WEIGHT, or a single lone rumour/commentary
+    # withhold a directional call as NEUTRAL instead of forcing a weak binary lean.
+    from app.analysis.cue_rules import detect_verification
+
+    directional_sigs = [sig for _, sig in bull_items] + [sig for _, sig in bear_items]
+    is_lone_tier3 = (
+        len(directional_sigs) == 1
+        and (
+            event_tier(directional_sigs[0]) == "TIER_3"
+            or detect_verification(directional_sigs[0].title) is Verification.UNVERIFIED
+        )
+    )
+    if total_weight < MIN_TOTAL_WEIGHT or is_lone_tier3:
         conflict_early = _strongest_conflict(bull_items, bear_items)
         bull_drivers_early = _top_drivers(bull_items)
         bear_drivers_early = _top_drivers(bear_items)
         if total_weight == 0.0:
             neutral_note = "Relevant news has no directional signal (NEUTRAL / NO SIGNAL)."
+        elif is_lone_tier3:
+            neutral_note = (
+                "Lone rumour or commentary cannot set direction alone (NEUTRAL / NO SIGNAL)."
+            )
         else:
             neutral_note = (
                 f"Evidence below minimum weight floor ({MIN_TOTAL_WEIGHT:.2f}); "

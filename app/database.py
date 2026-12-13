@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+import os
+import shutil
+import sqlite3
+import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
+from pathlib import Path
 
 from sqlalchemy import create_engine, event
 from sqlalchemy.engine import Engine
@@ -15,29 +20,121 @@ from app.models.db_models import Base
 
 log = get_logger(__name__)
 
-_is_sqlite = settings.resolved_database_url().startswith("sqlite")
-
-engine: Engine = create_engine(
-    settings.resolved_database_url(),
-    future=True,
-    echo=False,
-    pool_pre_ping=True,
-    connect_args={"check_same_thread": False, "timeout": 30} if _is_sqlite else {},
-)
-
-if _is_sqlite:
-
-    @event.listens_for(engine, "connect")
-    def _sqlite_pragmas(dbapi_conn, _record):  # pragma: no cover - driver hook
-        cur = dbapi_conn.cursor()
-        # WAL lets the dashboard read while the worker writes.
-        cur.execute("PRAGMA journal_mode=WAL")
-        cur.execute("PRAGMA synchronous=NORMAL")
-        cur.execute("PRAGMA foreign_keys=ON")
-        cur.execute("PRAGMA busy_timeout=30000")
-        cur.close()
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+_LIVE_DB_PATH = (_REPO_ROOT / "data" / "intraday_sentiment.db").resolve()
 
 
+def _sqlite_path_from_url(url: str) -> Path | None:
+    text = (url or "").strip()
+    if not text.startswith("sqlite:///"):
+        return None
+    raw = text[len("sqlite:///"):].split("?", 1)[0]
+    if not raw or raw == ":memory:":
+        return None
+    p = Path(raw)
+    if not p.is_absolute():
+        p = _REPO_ROOT / p
+    return p.resolve()
+
+
+def _non_live_guard_active() -> bool:
+    return (
+        bool(os.environ.get("PYTEST_CURRENT_TEST"))
+        or os.environ.get("APP_TESTING", "").strip().lower() in ("1", "true", "yes")
+        or os.environ.get("SIMULATION_MODE", "").strip().lower() in ("1", "true", "yes")
+    )
+
+
+def assert_not_live_db(url: str | None = None) -> None:
+    """Refuse live-DB access when running tests or simulations."""
+    if not _non_live_guard_active():
+        return
+    candidates = [url] if url is not None else [settings.resolved_database_url(), str(engine.url)]
+    for candidate in candidates:
+        resolved = _sqlite_path_from_url(candidate)
+        if resolved is not None and resolved == _LIVE_DB_PATH:
+            raise RuntimeError(
+                f"Refusing to access live database {_LIVE_DB_PATH} under test/simulation mode; "
+                "use app.database.temporary_db_copy() or a temp DATABASE_URL."
+            )
+
+
+def _build_engine(url: str) -> Engine:
+    is_sqlite = url.startswith("sqlite")
+    eng = create_engine(
+        url,
+        future=True,
+        echo=False,
+        pool_pre_ping=True,
+        connect_args={"check_same_thread": False, "timeout": 30} if is_sqlite else {},
+    )
+    if is_sqlite:
+        @event.listens_for(eng, "connect")
+        def _sqlite_pragmas(dbapi_conn, _record):  # pragma: no cover - driver hook
+            cur = dbapi_conn.cursor()
+            cur.execute("PRAGMA journal_mode=WAL")
+            cur.execute("PRAGMA synchronous=NORMAL")
+            cur.execute("PRAGMA foreign_keys=ON")
+            cur.execute("PRAGMA busy_timeout=30000")
+            cur.close()
+    return eng
+
+
+def reconfigure_database(url: str) -> Engine:
+    """Bind module-level engine & SessionLocal to a new database URL."""
+    global engine, SessionLocal
+    assert_not_live_db(url)
+    engine = _build_engine(url)
+    SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False, future=True)
+    return engine
+
+
+@contextmanager
+def temporary_db_copy(copy_from: Path | None = None) -> Iterator[Path]:
+    """Isolate simulations/scripts against a throwaway SQLite DB copy."""
+    global engine, SessionLocal
+    prev_sim = os.environ.get("SIMULATION_MODE")
+    prev_db_url_env = os.environ.get("DATABASE_URL")
+    prev_settings_url = settings.database_url
+    prev_engine = engine
+    prev_session_local = SessionLocal
+
+    tmp_dir = Path(tempfile.mkdtemp(prefix="intraday_sim_db_"))
+    tmp_db = (tmp_dir / "sim_copy.db").resolve()
+    try:
+        if copy_from is not None:
+            src = sqlite3.connect(f"file:{Path(copy_from).resolve()}?mode=ro", uri=True)
+            dst = sqlite3.connect(tmp_db)
+            src.backup(dst)
+            dst.close()
+            src.close()
+        sim_url = f"sqlite:///{tmp_db.as_posix()}"
+        os.environ["SIMULATION_MODE"] = "1"
+        os.environ["DATABASE_URL"] = sim_url
+        settings.database_url = sim_url
+        reconfigure_database(sim_url)
+        init_db()
+        yield tmp_db
+    finally:
+        try:
+            engine.dispose()
+        except Exception:  # noqa: BLE001
+            pass
+        engine = prev_engine
+        SessionLocal = prev_session_local
+        settings.database_url = prev_settings_url
+        if prev_db_url_env is None:
+            os.environ.pop("DATABASE_URL", None)
+        else:
+            os.environ["DATABASE_URL"] = prev_db_url_env
+        if prev_sim is None:
+            os.environ.pop("SIMULATION_MODE", None)
+        else:
+            os.environ["SIMULATION_MODE"] = prev_sim
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+engine: Engine = _build_engine(settings.resolved_database_url())
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False, future=True)
 
 
@@ -389,6 +486,7 @@ def init_db() -> None:
     for free. Existing databases get it through the idempotent migration below
     (the table is created only when absent, never dropped or rewritten).
     """
+    assert_not_live_db()
     Base.metadata.create_all(bind=engine)
     _purge_legacy_snapshots()
     _add_missing_bias_snapshot_columns()
@@ -410,6 +508,7 @@ def _redact(url: str) -> str:
 @contextmanager
 def session_scope() -> Iterator[Session]:
     """Transactional scope - commits on success, rolls back on error."""
+    assert_not_live_db()
     s = SessionLocal()
     try:
         yield s
@@ -423,6 +522,7 @@ def session_scope() -> Iterator[Session]:
 
 def get_db() -> Iterator[Session]:
     """FastAPI dependency."""
+    assert_not_live_db()
     s = SessionLocal()
     try:
         yield s
