@@ -322,11 +322,11 @@ def heuristic_analyze(title: str, body: str = "") -> ArticleAnalysis:
     result.relevance_score = max((a.relevance for a in result.assets), default=0.0)
     if not result.assets:
         # Routed to no asset: the item has no demonstrable transmission path to
-        # XAUUSD/XAGUSD/BTCUSD. This is a valid, expected outcome - it must not
+        # any supported asset. This is a valid, expected outcome - it must not
         # be padded with a fallback asset just to produce a row.
         result.note = (
-            "Heuristic: no material intraday impact on "
-            "XAUUSD/XAGUSD/BTCUSD; recorded but excluded from asset scoring."
+            f"Heuristic: no material intraday impact on "
+            f"{'/'.join(Asset.values())}; recorded but excluded from asset scoring."
         )
     else:
         result.note = "Deterministic heuristic classification (no LLM key configured)."
@@ -335,7 +335,7 @@ def heuristic_analyze(title: str, body: str = "") -> ArticleAnalysis:
 # LLM engine (any OpenAI-compatible provider)
 # ==========================================================================
 SYSTEM_PROMPT = """You are an intraday market microstructure analyst specialising in \
-XAUUSD (gold), XAGUSD (silver) and BTCUSD (bitcoin).
+XAUUSD (gold), XAGUSD (silver), BTCUSD (bitcoin), EQUITY (S&P 500) and USOIL (WTI crude oil).
 
 You receive a financial news headline and body published TODAY.
 
@@ -355,11 +355,25 @@ whether the item drives PRECIOUS demand, INDUSTRIAL demand, BOTH, or NEITHER.
 risk-off. Consider monetary policy, real yields, USD, liquidity, equities/Nasdaq, \
 spot bitcoin ETF flows, regulation, exchange hacks or failures, withdrawal \
 freezes, stablecoin depegs, and institutional/retail adoption demand.
-7. Only intraday / day-trading relevance for TODAY. Ignore long-term, monthly \
+7. OIL (USOIL) reacts ONLY to:
+   - Oil supply & balance: OPEC/OPEC+ output cuts or hikes, EIA/API crude \
+inventory draws or builds, refinery/pipeline/field outages, sanctions or \
+embargoes on oil exports/tankers, and oil demand-growth forecast revisions.
+   - Geopolitics ONLY when the story involves an oil producer, oil/energy \
+infrastructure, or a shipping route (e.g. Strait of Hormuz, Red Sea/Suez, \
+tankers, pipelines, refineries) -> BULLISH on disruption/escalation risk, \
+BEARISH when de-escalation unwinds disruption risk; otherwise NEUTRAL.
+   - Demand & macro stress: China/industrial demand (BULLISH when strengthening, \
+BEARISH when weakening), banking/credit stress (BEARISH), recession shock/cut (BEARISH).
+   - ZERO cross-asset leakage: DO NOT apply broad risk-on/risk-off, USD/DXY, \
+central bank policy, Treasury/real yields, CPI/inflation, jobs/NFP, liquidity, \
+or metals/crypto/equity news directly to USOIL (score USOIL as NEUTRAL with \
+magnitude 0.0 if relevant macro context, or omit if unrelated).
+8. Only intraday / day-trading relevance for TODAY. Ignore long-term, monthly \
 or yearly implications.
-8. If the item is an unconfirmed rumour, mark verification UNVERIFIED.
-9. Never invent numbers, prices or data not present in the text.
-10. NEWS-ONLY HARD RULE: Do NOT score price moves alone, price ratios (gold/silver \
+9. If the item is an unconfirmed rumour, mark verification UNVERIFIED.
+10. Never invent numbers, prices or data not present in the text.
+11. NEWS-ONLY HARD RULE: Do NOT score price moves alone, price ratios (gold/silver \
 ratio), VIX or Fear & Greed gauges, chart/technical levels (SMA, RSI, VWAP, \
 Fibonacci/Arc, flag patterns, support/resistance), options/futures positioning \
 (0DTE, gamma squeeze, call/put walls, max pain, open interest, funding rates, \
@@ -369,7 +383,8 @@ transfers, exchange inflows/outflows, stablecoin mints/redemptions).
 or bankruptcies, customer withdrawal freezes, stablecoin depegs, ETF inflows or \
 outflows, and retail or institutional adoption/demand.
 - If an item ONLY reports those excluded price-derived or flow signals with NO \
-fundamental news catalyst, return an EMPTY array: "assets": [].
+fundamental news catalyst (including pure oil futures price settlements), return \
+an EMPTY array: "assets": [].
 - CAUSAL EXTRACTION RULE: If a headline uses a "Price Forecast" / "Outlook" \
 wrapper OR pairs a price move with a fundamental news cause ("as ...", "on ...", \
 "amid ...", "after ..."), DO NOT return "assets": [] — ignore the price/forecast \
@@ -391,7 +406,7 @@ Return ONLY a JSON object with this exact schema:
   "relevance_score": 0.0-1.0,
   "assets": [
     {
-      "asset": "XAUUSD|XAGUSD|BTCUSD",
+      "asset": "XAUUSD|XAGUSD|BTCUSD|EQUITY|USOIL",
       "direction": "BULLISH|BEARISH|NEUTRAL|MIXED",
       "magnitude": 0.0-1.0,
       "horizon": "intraday|session|multi_day",
@@ -406,24 +421,24 @@ Return ONLY a JSON object with this exact schema:
 "assets" rules - read carefully:
 - Keep these three cases strictly separate:
   1. IRRELEVANT or PURE PRICE/FLOW: If the item has NO genuine connection to
-     gold, silver or bitcoin (e.g. a routine corporate earnings filing, a sports
-     or box-office result, a medical deal, an isolated local story) OR only
-     reports a price move, ratio, VIX, chart pattern, options positioning,
-     liquidation, whale transfer, exchange inflow/outflow, or stablecoin
-     mint/redemption without a news catalyst, return an EMPTY array:
+     gold, silver, bitcoin, equities or oil (e.g. a routine corporate earnings
+     filing, a sports or box-office result, a medical deal, an isolated local
+     story) OR only reports a price move, ratio, VIX, chart pattern, options
+     positioning, liquidation, whale transfer, exchange inflow/outflow, or
+     stablecoin mint/redemption without a news catalyst, return an EMPTY array:
      "assets": []. That is a correct and expected answer.
   2. RELEVANT BUT NO DIRECTIONAL SIGNAL: If the item explicitly discusses
-     gold, silver or bitcoin (or directly touches their macro/policy/security
-     drivers) BUT conveys no net intraday directional catalyst (e.g. unchanged
-     policy as expected, a routine operational update, an already-patched
-     flaw, or an explicitly denied rumour that only restores status quo),
-     KEEP the relevant asset entry in "assets" with "direction": "NEUTRAL"
-     and "magnitude": 0.0. Do NOT drop a relevant neutral asset into
-     "assets": [], and do NOT force it BULLISH or BEARISH.
+     gold, silver, bitcoin, equities or oil (or directly touches their
+     macro/policy/security drivers) BUT conveys no net intraday directional
+     catalyst (e.g. unchanged policy as expected, a routine operational update,
+     an already-patched flaw, or an explicitly denied rumour that only restores
+     status quo), KEEP the relevant asset entry in "assets" with
+     "direction": "NEUTRAL" and "magnitude": 0.0. Do NOT drop a relevant
+     neutral asset into "assets": [], and do NOT force it BULLISH or BEARISH.
   3. CONFLICTING EVIDENCE: If the item presents competing bullish and bearish
      news drivers for an asset with no clear winner, KEEP the asset entry
      with "direction": "MIXED".
-- Never list an asset twice. At most 3 entries, ordered by relevance descending.
+- Never list an asset twice. At most 5 entries, ordered by relevance descending.
 - "magnitude" is YOUR conviction for that asset (0.0-1.0), not a probability.
 - Set "priced_in": true when the market already expected this ("as expected",
   "in line with forecasts"); it reduces the weight the engine gives the item.

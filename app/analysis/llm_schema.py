@@ -9,8 +9,8 @@ to corrupt the aggregate, so it is validated rather than trusted:
 * a malformed response raises, so the caller can retry once and then fall
   back to the deterministic heuristic engine
 * ``assets: []`` is explicitly VALID - it means "this story does not move any
-  of the three assets", which is the honest answer for most articles and must
-  never be discarded or upgraded into a directional call
+  of the supported assets", which is the honest answer for most articles and
+  must never be discarded or upgraded into a directional call
 """
 
 from __future__ import annotations
@@ -73,7 +73,7 @@ class LLMAnalysisSchema(BaseModel):
     event_title: str = ""
     event_summary: str = ""
     relevance_score: float = Field(default=0.0, ge=0.0, le=1.0)
-    assets: list[LLMAssetResult] = Field(default_factory=list, max_length=3)
+    assets: list[LLMAssetResult] = Field(default_factory=list, max_length=5)
 
     @field_validator("assets")
     @classmethod

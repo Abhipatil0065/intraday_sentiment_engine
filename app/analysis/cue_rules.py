@@ -159,6 +159,8 @@ TRANSMISSION: dict[str, dict[Asset, str]] = {
                       "read-through) -> bullish XAGUSD",
         Asset.BITCOIN: "Supportive news -> easier policy / stronger risk appetite / "
                        "institutional inflows -> bullish BTCUSD",
+        Asset.OIL: "Supply tightness / producer geopolitical disruption / stronger "
+                   "industrial demand -> tighter crude balance -> bullish USOIL",
     },
     Direction.BEARISH.value: {
         Asset.GOLD: "Negative news -> higher rate expectations / stronger USD -> higher "
@@ -167,6 +169,8 @@ TRANSMISSION: dict[str, dict[Asset, str]] = {
                       "drag) -> bearish XAGUSD",
         Asset.BITCOIN: "Negative news -> tighter policy / risk-off / outflows -> "
                        "bearish BTCUSD",
+        Asset.OIL: "Supply glut / easing disruption risk / weaker demand or macro "
+                   "stress -> looser crude balance -> bearish USOIL",
     },
 }
 

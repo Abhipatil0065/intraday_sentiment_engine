@@ -25,6 +25,10 @@
     "EQUITY": [
       -1,
       0.85
+    ],
+    "USOIL": [
+      0,
+      0.0
     ]
   },
   "DOVISH_POLICY": {
@@ -43,6 +47,10 @@
     "EQUITY": [
       1,
       0.85
+    ],
+    "USOIL": [
+      0,
+      0.0
     ]
   },
   "RECESSION_CUT": {
@@ -61,6 +69,10 @@
     "EQUITY": [
       1,
       0.7
+    ],
+    "USOIL": [
+      -1,
+      0.8
     ]
   },
   "RISING_YIELDS": {
@@ -79,6 +91,10 @@
     "EQUITY": [
       -1,
       0.85
+    ],
+    "USOIL": [
+      0,
+      0.0
     ]
   },
   "FALLING_YIELDS": {
@@ -97,6 +113,10 @@
     "EQUITY": [
       1,
       0.8
+    ],
+    "USOIL": [
+      0,
+      0.0
     ]
   },
   "STRONG_USD": {
@@ -115,6 +135,10 @@
     "EQUITY": [
       -1,
       0.55
+    ],
+    "USOIL": [
+      0,
+      0.0
     ]
   },
   "WEAK_USD": {
@@ -133,6 +157,10 @@
     "EQUITY": [
       1,
       0.5
+    ],
+    "USOIL": [
+      0,
+      0.0
     ]
   },
   "HOT_INFLATION": {
@@ -151,6 +179,10 @@
     "EQUITY": [
       -1,
       0.7
+    ],
+    "USOIL": [
+      0,
+      0.0
     ]
   },
   "COOL_INFLATION": {
@@ -169,6 +201,10 @@
     "EQUITY": [
       1,
       0.65
+    ],
+    "USOIL": [
+      0,
+      0.0
     ]
   },
   "STRONG_JOBS": {
@@ -187,6 +223,10 @@
     "EQUITY": [
       1,
       0.85
+    ],
+    "USOIL": [
+      0,
+      0.0
     ]
   },
   "WEAK_JOBS": {
@@ -205,6 +245,10 @@
     "EQUITY": [
       -1,
       0.8
+    ],
+    "USOIL": [
+      0,
+      0.0
     ]
   },
   "GEOPOLITICAL_RISK": {
@@ -223,6 +267,10 @@
     "EQUITY": [
       -1,
       0.3
+    ],
+    "USOIL": [
+      1,
+      0.9
     ]
   },
   "GEOPOLITICAL_DEESCALATION": {
@@ -241,6 +289,10 @@
     "EQUITY": [
       1,
       0.3
+    ],
+    "USOIL": [
+      -1,
+      0.85
     ]
   },
   "BANKING_STRESS": {
@@ -259,6 +311,10 @@
     "EQUITY": [
       -1,
       0.75
+    ],
+    "USOIL": [
+      -1,
+      0.65
     ]
   },
   "RISK_ON": {
@@ -277,6 +333,10 @@
     "EQUITY": [
       1,
       0.9
+    ],
+    "USOIL": [
+      0,
+      0.0
     ]
   },
   "RISK_OFF": {
@@ -295,6 +355,10 @@
     "EQUITY": [
       -1,
       0.9
+    ],
+    "USOIL": [
+      0,
+      0.0
     ]
   },
   "GOLD_ETF_FLOW": {
@@ -313,6 +377,10 @@
     "EQUITY": [
       0,
       0.1
+    ],
+    "USOIL": [
+      0,
+      0.0
     ]
   },
   "BTC_ETF_FLOW": {
@@ -331,6 +399,10 @@
     "EQUITY": [
       0,
       0.15
+    ],
+    "USOIL": [
+      0,
+      0.0
     ]
   },
   "CRYPTO_REGULATION": {
@@ -349,6 +421,10 @@
     "EQUITY": [
       0,
       0.05
+    ],
+    "USOIL": [
+      0,
+      0.0
     ]
   },
   "REGULATION_CLAMP": {
@@ -367,6 +443,10 @@
     "EQUITY": [
       0,
       0.05
+    ],
+    "USOIL": [
+      0,
+      0.0
     ]
   },
   "REGULATION_CLARITY": {
@@ -385,6 +465,10 @@
     "EQUITY": [
       0,
       0.05
+    ],
+    "USOIL": [
+      0,
+      0.0
     ]
   },
   "LIQUIDITY_EASING": {
@@ -403,6 +487,10 @@
     "EQUITY": [
       0,
       0.5
+    ],
+    "USOIL": [
+      0,
+      0.0
     ]
   },
   "LIQUIDITY_TIGHTENING": {
@@ -421,6 +509,10 @@
     "EQUITY": [
       0,
       0.5
+    ],
+    "USOIL": [
+      0,
+      0.0
     ]
   },
   "SILVER_INDUSTRIAL_DEMAND": {
@@ -439,6 +531,10 @@
     "EQUITY": [
       0,
       0.05
+    ],
+    "USOIL": [
+      0,
+      0.0
     ]
   },
   "GOLD_SILVER_RATIO_HIGH": {
@@ -455,6 +551,10 @@
       0.0
     ],
     "EQUITY": [
+      0,
+      0.0
+    ],
+    "USOIL": [
       0,
       0.0
     ]
@@ -475,6 +575,10 @@
     "EQUITY": [
       0,
       0.0
+    ],
+    "USOIL": [
+      0,
+      0.0
     ]
   },
   "EARNINGS_BEAT": {
@@ -493,6 +597,10 @@
     "EQUITY": [
       1,
       1.0
+    ],
+    "USOIL": [
+      0,
+      0.0
     ]
   },
   "EARNINGS_MISS": {
@@ -511,6 +619,10 @@
     "EQUITY": [
       -1,
       1.0
+    ],
+    "USOIL": [
+      0,
+      0.0
     ]
   },
   "GUIDANCE_RAISED": {
@@ -529,6 +641,10 @@
     "EQUITY": [
       1,
       0.95
+    ],
+    "USOIL": [
+      0,
+      0.0
     ]
   },
   "GUIDANCE_CUT": {
@@ -547,6 +663,10 @@
     "EQUITY": [
       -1,
       0.95
+    ],
+    "USOIL": [
+      0,
+      0.0
     ]
   },
   "INDEX_FLOW": {
@@ -565,6 +685,10 @@
     "EQUITY": [
       1,
       0.85
+    ],
+    "USOIL": [
+      0,
+      0.0
     ]
   },
   "SECTOR_ROTATION": {
@@ -583,6 +707,10 @@
     "EQUITY": [
       0,
       0.3
+    ],
+    "USOIL": [
+      0,
+      0.0
     ]
   },
   "RATE_REPRICING": {
@@ -601,6 +729,10 @@
     "EQUITY": [
       -1,
       0.8
+    ],
+    "USOIL": [
+      0,
+      0.0
     ]
   },
   "STOCK_RALLY": {
@@ -617,6 +749,10 @@
       0.0
     ],
     "EQUITY": [
+      0,
+      0.0
+    ],
+    "USOIL": [
       0,
       0.0
     ]
@@ -637,6 +773,10 @@
     "EQUITY": [
       0,
       0.0
+    ],
+    "USOIL": [
+      0,
+      0.0
     ]
   },
   "VIX_SPIKE": {
@@ -653,6 +793,10 @@
       0.0
     ],
     "EQUITY": [
+      0,
+      0.0
+    ],
+    "USOIL": [
       0,
       0.0
     ]
@@ -673,6 +817,10 @@
     "EQUITY": [
       0,
       0.0
+    ],
+    "USOIL": [
+      0,
+      0.0
     ]
   },
   "CORP_EARNINGS_SEASON": {
@@ -691,6 +839,10 @@
     "EQUITY": [
       0,
       0.25
+    ],
+    "USOIL": [
+      0,
+      0.0
     ]
   },
   "CRYPTO_HACK": {
@@ -709,6 +861,10 @@
     "EQUITY": [
       0,
       0.05
+    ],
+    "USOIL": [
+      0,
+      0.0
     ]
   },
   "CRYPTO_LIQUIDATION": {
@@ -725,6 +881,10 @@
       0.0
     ],
     "EQUITY": [
+      0,
+      0.0
+    ],
+    "USOIL": [
       0,
       0.0
     ]
@@ -745,6 +905,10 @@
     "EQUITY": [
       0,
       0.1
+    ],
+    "USOIL": [
+      1,
+      0.85
     ]
   },
   "SILVER_CHINA_DEMAND": {
@@ -763,6 +927,10 @@
     "EQUITY": [
       0,
       0.05
+    ],
+    "USOIL": [
+      0,
+      0.0
     ]
   },
   "INDUSTRIAL_DEMAND": {
@@ -781,6 +949,10 @@
     "EQUITY": [
       0,
       0.05
+    ],
+    "USOIL": [
+      1,
+      0.75
     ]
   },
   "COMMODITY_SUPPLY": {
@@ -799,6 +971,10 @@
     "EQUITY": [
       0,
       0.05
+    ],
+    "USOIL": [
+      0,
+      0.0
     ]
   },
   "OIL_SUPPLY_TIGHTNESS": {
@@ -817,6 +993,10 @@
     "EQUITY": [
       -1,
       0.3
+    ],
+    "USOIL": [
+      1,
+      1.15
     ]
   },
   "OIL_SUPPLY_GLUT": {
@@ -835,6 +1015,10 @@
     "EQUITY": [
       1,
       0.2
+    ],
+    "USOIL": [
+      -1,
+      1.15
     ]
   },
   "GENERAL_MACRO": {
@@ -853,6 +1037,10 @@
     "EQUITY": [
       0,
       0.1
+    ],
+    "USOIL": [
+      0,
+      0.0
     ]
   },
   "BTC_FUNDING_RATE_SPIKE": {
@@ -869,6 +1057,10 @@
       0.0
     ],
     "EQUITY": [
+      0,
+      0.0
+    ],
+    "USOIL": [
       0,
       0.0
     ]
@@ -889,6 +1081,10 @@
     "EQUITY": [
       0,
       0.0
+    ],
+    "USOIL": [
+      0,
+      0.0
     ]
   },
   "BTC_OPEN_INTEREST_SURGE": {
@@ -905,6 +1101,10 @@
       0.0
     ],
     "EQUITY": [
+      0,
+      0.0
+    ],
+    "USOIL": [
       0,
       0.0
     ]
@@ -925,6 +1125,10 @@
     "EQUITY": [
       0,
       0.0
+    ],
+    "USOIL": [
+      0,
+      0.0
     ]
   },
   "BTC_LONG_LIQUIDATION": {
@@ -941,6 +1145,10 @@
       0.0
     ],
     "EQUITY": [
+      0,
+      0.0
+    ],
+    "USOIL": [
       0,
       0.0
     ]
@@ -961,6 +1169,10 @@
     "EQUITY": [
       0,
       0.0
+    ],
+    "USOIL": [
+      0,
+      0.0
     ]
   },
   "BTC_WHALE_ALERT": {
@@ -977,6 +1189,10 @@
       0.0
     ],
     "EQUITY": [
+      0,
+      0.0
+    ],
+    "USOIL": [
       0,
       0.0
     ]
@@ -997,6 +1213,10 @@
     "EQUITY": [
       0,
       0.0
+    ],
+    "USOIL": [
+      0,
+      0.0
     ]
   },
   "BTC_EXCHANGE_OUTFLOW": {
@@ -1013,6 +1233,10 @@
       0.0
     ],
     "EQUITY": [
+      0,
+      0.0
+    ],
+    "USOIL": [
       0,
       0.0
     ]
@@ -1033,6 +1257,10 @@
     "EQUITY": [
       0,
       0.0
+    ],
+    "USOIL": [
+      0,
+      0.0
     ]
   },
   "BTC_STABLECOIN_REDEEM": {
@@ -1049,6 +1277,10 @@
       0.0
     ],
     "EQUITY": [
+      0,
+      0.0
+    ],
+    "USOIL": [
       0,
       0.0
     ]
@@ -1069,6 +1301,10 @@
     "EQUITY": [
       0,
       0.0
+    ],
+    "USOIL": [
+      0,
+      0.0
     ]
   },
   "GOLD_FUNDING_RATE_RESET": {
@@ -1085,6 +1321,10 @@
       0.0
     ],
     "EQUITY": [
+      0,
+      0.0
+    ],
+    "USOIL": [
       0,
       0.0
     ]
@@ -1105,6 +1345,10 @@
     "EQUITY": [
       0,
       0.0
+    ],
+    "USOIL": [
+      0,
+      0.0
     ]
   },
   "GOLD_OPEN_INTEREST_DROP": {
@@ -1121,6 +1365,10 @@
       0.0
     ],
     "EQUITY": [
+      0,
+      0.0
+    ],
+    "USOIL": [
       0,
       0.0
     ]
@@ -1141,6 +1389,10 @@
     "EQUITY": [
       0,
       0.0
+    ],
+    "USOIL": [
+      0,
+      0.0
     ]
   },
   "GOLD_SHORT_SQUEEZE": {
@@ -1157,6 +1409,10 @@
       0.0
     ],
     "EQUITY": [
+      0,
+      0.0
+    ],
+    "USOIL": [
       0,
       0.0
     ]
@@ -1177,6 +1433,10 @@
     "EQUITY": [
       0,
       0.0
+    ],
+    "USOIL": [
+      0,
+      0.0
     ]
   },
   "GOLD_EXCHANGE_OUTFLOW": {
@@ -1193,6 +1453,10 @@
       0.0
     ],
     "EQUITY": [
+      0,
+      0.0
+    ],
+    "USOIL": [
       0,
       0.0
     ]
@@ -1213,6 +1477,10 @@
     "EQUITY": [
       0,
       0.1
+    ],
+    "USOIL": [
+      0,
+      0.0
     ]
   },
   "GOLD_ETF_FLOW_OUT": {
@@ -1231,6 +1499,10 @@
     "EQUITY": [
       0,
       0.1
+    ],
+    "USOIL": [
+      0,
+      0.0
     ]
   },
   "CENTRAL_BANK_GOLD_BUYING": {
@@ -1249,6 +1521,10 @@
     "EQUITY": [
       0,
       0.05
+    ],
+    "USOIL": [
+      0,
+      0.0
     ]
   },
   "CENTRAL_BANK_GOLD_SELLING": {
@@ -1267,6 +1543,10 @@
     "EQUITY": [
       0,
       0.05
+    ],
+    "USOIL": [
+      0,
+      0.0
     ]
   },
   "REAL_YIELDS_RISING": {
@@ -1285,6 +1565,10 @@
     "EQUITY": [
       -1,
       0.8
+    ],
+    "USOIL": [
+      0,
+      0.0
     ]
   },
   "REAL_YIELDS_FALLING": {
@@ -1303,6 +1587,10 @@
     "EQUITY": [
       1,
       0.75
+    ],
+    "USOIL": [
+      0,
+      0.0
     ]
   },
   "TIPS_AUCTION": {
@@ -1321,6 +1609,10 @@
     "EQUITY": [
       -1,
       0.35
+    ],
+    "USOIL": [
+      0,
+      0.0
     ]
   },
   "BREAKEVENS_RISING": {
@@ -1339,6 +1631,10 @@
     "EQUITY": [
       0,
       0.15
+    ],
+    "USOIL": [
+      0,
+      0.0
     ]
   },
   "BREAKEVENS_FALLING": {
@@ -1357,6 +1653,10 @@
     "EQUITY": [
       0,
       0.15
+    ],
+    "USOIL": [
+      0,
+      0.0
     ]
   },
   "CRYPTO_ADOPTION": {
@@ -1373,6 +1673,10 @@
       0.85
     ],
     "EQUITY": [
+      0,
+      0.0
+    ],
+    "USOIL": [
       0,
       0.0
     ]

@@ -862,6 +862,7 @@ ASSET_DECAY_MULTIPLIER = {
     "GOLD": 1.0,
     "SILVER": 1.0,
     "BITCOIN": 1.25,
+    "OIL": 1.0,
 }
 
 # Hard cap on article age, independent of the window. Reads from the
@@ -1065,6 +1066,18 @@ DRIVER_RANKINGS: dict[str, dict[str, float]] = {
         "COMMODITY_SUPPLY": 0.10,
         "OIL_SUPPLY_TIGHTNESS": 0.10,
         "OIL_SUPPLY_GLUT": 0.05,
+        "GENERAL_MACRO": 0.30,
+    },
+    # OIL (USOIL): supply & balance, oil-linked geopolitics, demand/macro stress.
+    "OIL": {
+        "OIL_SUPPLY_TIGHTNESS": 1.00,
+        "OIL_SUPPLY_GLUT": 1.00,
+        "GEOPOLITICAL_RISK": 0.95,
+        "GEOPOLITICAL_DEESCALATION": 0.90,
+        "CHINA_DEMAND": 0.90,
+        "INDUSTRIAL_DEMAND": 0.80,
+        "RECESSION_CUT": 0.85,
+        "BANKING_STRESS": 0.70,
         "GENERAL_MACRO": 0.30,
     },
 }

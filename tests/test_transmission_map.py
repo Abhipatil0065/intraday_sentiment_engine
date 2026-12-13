@@ -50,18 +50,24 @@ def test_unknown_event_type_yields_neutral_not_a_guess():
 def test_hawkish_policy_is_bearish_for_all_three():
     for asset in Asset:
         entry = tm.transmission(tm.EventType.HAWKISH_POLICY, asset)
-        assert entry.sign == -1, f"hawkish policy should be bearish for {asset.value}"
-        assert entry.direction is Direction.BEARISH
+        if asset is Asset.OIL:
+            assert entry.sign == 0, asset.value
+            assert entry.direction is Direction.NEUTRAL
+        else:
+            assert entry.sign == -1, f"hawkish policy should be bearish for {asset.value}"
+            assert entry.direction is Direction.BEARISH
 
 
 def test_rising_yields_is_bearish_for_all_three():
     for asset in Asset:
-        assert tm.direction_for(tm.EventType.RISING_YIELDS, asset) is Direction.BEARISH
+        want = Direction.NEUTRAL if asset is Asset.OIL else Direction.BEARISH
+        assert tm.direction_for(tm.EventType.RISING_YIELDS, asset) is want
 
 
 def test_strong_usd_is_bearish_metals_and_btc():
     for asset in Asset:
-        assert tm.direction_for(tm.EventType.STRONG_USD, asset) is Direction.BEARISH
+        want = Direction.NEUTRAL if asset is Asset.OIL else Direction.BEARISH
+        assert tm.direction_for(tm.EventType.STRONG_USD, asset) is want
 def test_geopolitical_risk_is_bullish_gold_and_mildly_silver():
     gold = tm.transmission(tm.EventType.GEOPOLITICAL_RISK, Asset.GOLD)
     silver = tm.transmission(tm.EventType.GEOPOLITICAL_RISK, Asset.SILVER)
@@ -169,7 +175,11 @@ def test_resolve_hawkish_fed_is_bearish_across_the_board():
         NewsCategory.CENTRAL_BANK,
     )
     for asset in Asset:
-        assert resolved[asset].sign < 0, asset.value
+        if asset is Asset.OIL:
+            assert resolved[asset].direction is Direction.NEUTRAL, asset.value
+            assert resolved[asset].sign == 0, asset.value
+        else:
+            assert resolved[asset].sign < 0, asset.value
 
 
 def test_resolve_reports_the_dominant_event_type():
@@ -200,14 +210,18 @@ def test_geopolitical_escalation_gold_bullish_btc_bearish():
 
 
 def test_hawkish_fed_all_three_bearish():
-    """Hawkish Fed gives all three bearish."""
+    """Hawkish Fed gives metals/BTC/equity bearish, and USOIL neutral per spec."""
     resolved = tm.resolve(
         "Fed announces surprise rate hike as Powell signals higher for longer",
         NewsCategory.CENTRAL_BANK,
     )
     for asset in Asset:
-        assert resolved[asset].direction is Direction.BEARISH, asset.value
-        assert resolved[asset].sign == -1, asset.value
+        if asset is Asset.OIL:
+            assert resolved[asset].direction is Direction.NEUTRAL, asset.value
+            assert resolved[asset].sign == 0, asset.value
+        else:
+            assert resolved[asset].direction is Direction.BEARISH, asset.value
+            assert resolved[asset].sign == -1, asset.value
 
 
 def test_btc_etf_outflows_btc_bearish_gold_unchanged():

@@ -411,16 +411,27 @@ _INTRINSIC_RULES: tuple[tuple[EventType, tuple[str, ...]], ...] = (
       "force majeure", "pipeline shutdown", "refinery outage", "refinery fire",
       "field outage", "hormuz", "tanker attack", "oil embargo",
       "crude draw", "crude stocks draw", "crude inventories fell",
-      "draw in crude", "draw in oil", "output cuts", "production cuts",
-      "extends cuts", "tighten supply", "tightening supply", "supply squeeze")),
-(EventType.OIL_SUPPLY_GLUT,
-      ("raises output", "raises production", "output increase",
-       "production increase", "supply surge", "supply glut", "oversupply",
-       "surplus", "oil glut", "crude build", "crude stocks build",
-       "crude inventories rose", "build in crude", "build in oil",
-       "build in stocks", "supply increase", "boost output",
-       "raises oil production", "production target", "output target",
-       "demand worries", "demand weakness", "consumption falls")),
+      "draw in crude", "draw in oil", "extends cuts", "tighten supply",
+      "tightening supply", "supply squeeze", "supply dips", "supply dipped",
+      "crude supply dips", "oil supply dips", "iranian crude", "iranian oil",
+      "russian crude", "russian oil", "oil sanctions", "crude sanctions",
+      "naval blockade")),
+    (EventType.OIL_SUPPLY_GLUT,
+     ("raises output", "raises production", "raise output", "raise production",
+      "raise crude output", "raise oil output", "output increase",
+      "production increase", "supply surge", "supply glut", "oversupply",
+      "surplus", "oil glut", "crude build", "crude stocks build",
+      "crude inventories rose", "build in crude", "build in oil",
+      "build in stocks", "build in us crude", "barrel build",
+      "supply increase", "boost output", "boost crude output",
+      "raises oil production", "increase crude output", "increase oil output",
+      "production target", "output target", "refinery runs drop",
+      "refinery runs fall", "refinery runs fell", "cuts global oil demand",
+      "cuts oil demand", "cut oil demand", "lowers oil demand",
+      "cuts oil demand growth", "recovering gulf exports", "exports recover",
+      "exports resume", "ease supply fears", "eases supply fears",
+      "supply fears ease", "supply concerns ease",
+      "demand worries", "demand weakness", "consumption falls")),
     (EventType.CRYPTO_ADOPTION,
      ("retail demand", "institutional demand", "institutional adoption",
       "corporate adoption", "sovereign adoption", "spot demand")),
@@ -454,6 +465,7 @@ _DEMAND_DOWN_VERBS = ("plunge", "plunges", "plunged", "slump", "slumps",
                       "slumped", "contracts", "contracted", "contraction",
                       "falls", "fell", "drops", "dropped", "declines",
                       "declined", "slows", "slowed", "weakens", "weakened",
+                      "weak", "weaker", "cuts", "cut",
                       "misses", "missed", "tumbles", "tumbled",
                       "shrinks", "shrank")
 
@@ -470,6 +482,8 @@ _FLOW_NEGATIVE = ("outflow", "outflows", "out-flow", "redemption",
 def _has_intrinsic_direction(text: str) -> bool:
     lowered = (text or "").lower()
     if _has_military_strike_or_attack(lowered):
+        return True
+    if _has_any(lowered, ("sanctions", "tightens sanctions", "new sanctions", "fresh wave of u.s. sanctions")) and has_oil_geopolitical_link(lowered):
         return True
     for _, cues in _INTRINSIC_RULES:
         if any(contains_phrase(lowered, c) for c in cues):
@@ -724,7 +738,7 @@ EVENT_SIGNALS: tuple[tuple[EventType, tuple[str, ...], tuple[str, ...]], ...] = 
     (EventType.COMMODITY_SUPPLY, ("mine", "mining", "mine strike", "mine strikes",
                                   "miners strike", "miners strikes",
                                   "mine workers strike", "smelter strike",
-                                  "refinery", "gold supply", "silver supply",
+                                  "gold supply", "silver supply",
                                   "opec cuts"), ()),
     # Oil supply/demand. Ordered BEFORE COMMODITY_SUPPLY because these carry the
     # actual direction; "opec cuts" below is only the weaker generic reading.
@@ -734,27 +748,39 @@ EVENT_SIGNALS: tuple[tuple[EventType, tuple[str, ...], tuple[str, ...]], ...] = 
       "supply cut", "supply disruption", "supply shock", "force majeure",
       "pipeline shutdown", "refinery fire", "refinery outage", "field outage",
       "strait of hormuz", "hormuz", "suez", "shipping attack", "tanker attack",
-      "blockade", "oil embargo", "sanctions on oil", "crude stocks fell",
+      "blockade", "naval blockade", "oil blockade", "shipping blockade",
+      "tanker blockade", "oil embargo", "sanctions on oil", "crude stocks fell",
       "crude stocks draw", "crude inventories fell", "crude drawdown",
       "api crude draw", "eia crude draw", "oil supply tight", "tightening supply",
       "shale output cut", "extends cuts", "output cuts", "production cuts",
       "draw in crude", "draw in oil", "tighten supply",
-      "sharpen supply", "supply squeeze"), ()),
-    # Glut = bearish crude (output increase, inventory build, demand worry).
+      "sharpen supply", "supply squeeze", "supply dips", "supply dipped",
+      "crude supply dips", "oil supply dips", "tempers forecast of",
+      "eases glut", "glut fades", "smaller glut",
+      "iranian crude", "iranian oil", "russian crude", "russian oil",
+      "oil sanctions", "crude sanctions"), ()),
     (EventType.OIL_SUPPLY_GLUT,
      ("opec raises output", "opec increases output", "opec boost",
       "opec+ raises", "output increase", "supply surge", "supply glut",
       "oversupply", "surplus", "oil glut", "crude stocks rose", "crude stocks build",
       "crude inventories rose", "crude build", "api crude build",
-      "eia crude build", "demand worries", "demand slowdown", "demand weakness",
+      "eia crude build", "barrel build", "build in us crude",
+      "build in crude stocks", "refinery runs drop", "refinery runs fall",
+      "refinery runs fell", "demand worries", "demand slowdown", "demand weakness",
       "oil demand falls", "consumption falls", "weak consumption",
-      "pipeline reopened", "supply returns",
-      "raises output", "raises production", "increase production",
+      "cuts global oil demand", "cuts oil demand", "cut oil demand",
+      "lowers oil demand", "cuts oil demand growth",
+      "recovering gulf exports", "exports recover", "exports resume",
+      "ease supply fears", "eases supply fears", "supply fears ease",
+      "supply concerns ease",
+      "pipeline reopened", "supply returns", "raises output", "raises production",
+      "raise output", "raise production", "raise crude output", "raise oil output",
+      "increase production", "increase crude output", "increase oil output",
       "production increase", "output hike", "supply increase", "boost output",
-      "adds barrels", "build in oil", "build in crude", "build in stocks",
-      "build in inventories", "raises oil production", "raises crude output",
-      "production target", "output target",
-      "gluts", "ramping output"), ()),
+      "boost crude output", "boost oil production", "adds barrels",
+      "build in oil", "build in crude", "build in stocks", "build in inventories",
+      "raises oil production", "raises crude output", "production target",
+      "output target", "gluts", "ramping output"), ()),
     # ---- Item 2: S&P 500's OWN mechanisms. Ordered BEFORE RISK_ON/RISK_OFF so
     # an earnings headline is not swallowed by the generic risk-sentiment read.
     # EARNINGS_BEAT / EARNINGS_MISS carry no qualifier: "revenue beats estimates"
@@ -959,6 +985,62 @@ CATEGORY_FALLBACK: dict = {
 }
 
 
+_OIL_GEOPOLITICAL_TERMS: tuple[str, ...] = (
+    # Oil / crude commodities & producer group
+    "oil", "crude", "brent", "wti", "opec", "opec+", "petroleum", "lng",
+    "gasoline", "diesel", "fuel",
+    # Major oil producers / regions
+    "iran", "iranian", "tehran", "saudi", "saudi arabia", "riyadh", "aramco",
+    "iraq", "iraqi", "kuwait", "uae", "abu dhabi", "qatar", "libya", "libyan",
+    "nigeria", "nigerian", "venezuela", "venezuelan", "russia", "russian",
+    "moscow", "kazakhstan", "guyana", "persian gulf", "gulf",
+    # Oil / energy infrastructure
+    "refinery", "refineries", "pipeline", "pipelines", "oil field", "oilfield",
+    "oil terminal", "export terminal", "oil depot", "oil facility",
+    "oil facilities", "energy infrastructure", "oil infrastructure", "wellhead",
+    "tanker", "tankers", "shadow fleet", "shadow-fleet", "oil port",
+    # Oil shipping chokepoints / routes
+    "hormuz", "strait of hormuz", "red sea", "suez", "bab el-mandeb",
+    "bab al-mandab", "bosporus", "bosphorus", "shipping lane",
+    "shipping route", "maritime route", "maritime transit", "tanker transit",
+    "oil transit",
+)
+
+_GLUT_TEMPERED_RE = re.compile(
+    r"\b(?:tempers?|tempered|eases?|eased|avoids?|avoided|reduces?|reduced|"
+    r"shrinks?|shrank|smaller|fades?|faded)\b[^.;]{0,48}\b(?:glut|oversupply|surplus)\b",
+    re.IGNORECASE,
+)
+
+_OIL_GLUT_CORE_ONLY = frozenset({
+    "supply glut", "oversupply", "surplus", "oil glut", "gluts",
+})
+
+
+def has_oil_geopolitical_link(lowered: str) -> bool:
+    """True when geopolitical news involves an oil producer, infrastructure, or shipping route."""
+    text = (lowered or "").lower()
+    return any(contains_plural(text, term) for term in _OIL_GEOPOLITICAL_TERMS)
+
+
+def oil_tightness_allowed(lowered: str) -> bool:
+    """Reject bare 'blockade' false positives (e.g. medical pathway blockade) for USOIL."""
+    text = (lowered or "").lower()
+    if not contains_plural(text, "blockade"):
+        return True
+    if has_oil_geopolitical_link(text) or contains_phrase(text, "naval blockade"):
+        return True
+    for et, any_of, qualifier in EVENT_SIGNALS:
+        if et is not EventType.OIL_SUPPLY_TIGHTNESS:
+            continue
+        if qualifier and not _has_any(text, qualifier):
+            continue
+        non_blockade = tuple(p for p in any_of if p != "blockade")
+        if _has_any(text, non_blockade):
+            return True
+    return False
+
+
 def _has_any(lowered: str, phrases) -> bool:
     """
     Whole-word phrase match with plural tolerance.
@@ -1004,11 +1086,31 @@ def detect_event_types(text: str, category: NewsCategory) -> list:
         if qualifier and not _has_any(lowered, qualifier):
             continue
         if _has_any(lowered, any_of):
-            found.append(event_type)
+            if event_type is EventType.OIL_SUPPLY_GLUT and _GLUT_TEMPERED_RE.search(lowered):
+                non_glut = tuple(p for p in any_of if p not in _OIL_GLUT_CORE_ONLY)
+                if not _has_any(lowered, non_glut):
+                    continue
+            if event_type not in found:
+                found.append(event_type)
 
     if EventType.GEOPOLITICAL_RISK not in found and _has_military_strike_or_attack(lowered):
         idx = next((i for i, e in enumerate(found) if e is EventType.STRONG_USD), len(found))
         found.insert(idx, EventType.GEOPOLITICAL_RISK)
+
+    if (EventType.OIL_SUPPLY_TIGHTNESS not in found
+            and _has_any(lowered, ("sanctions", "tightens sanctions", "new sanctions", "fresh wave of u.s. sanctions"))
+            and has_oil_geopolitical_link(lowered)):
+        found.append(EventType.OIL_SUPPLY_TIGHTNESS)
+
+    if (EventType.GEOPOLITICAL_DEESCALATION in found
+            and EventType.OIL_SUPPLY_TIGHTNESS in found
+            and EventType.GEOPOLITICAL_RISK not in found
+            and _has_any(lowered, ("hormuz", "strait of hormuz", "suez"))
+            and not _has_any(lowered, (
+                "halt", "halted", "attack", "strike", "blockade", "shutdown",
+                "outage", "disruption", "embargo", "fire", "until", "cuts", "cut",
+            ))):
+        found = [e for e in found if e is not EventType.OIL_SUPPLY_TIGHTNESS]
 
     for name in resolve_all(lowered):
         try:
@@ -1089,6 +1191,12 @@ def resolve(text: str, category: NewsCategory,
         best_weight = -1.0
         dominant = None
         for index, event_type in enumerate(event_types):
+            if asset is Asset.OIL:
+                if (event_type in (EventType.GEOPOLITICAL_RISK, EventType.GEOPOLITICAL_DEESCALATION)
+                        and not has_oil_geopolitical_link(lowered)):
+                    continue
+                if event_type is EventType.OIL_SUPPLY_TIGHTNESS and not oil_tightness_allowed(lowered):
+                    continue
             entry = transmission(event_type, asset)
             if entry.magnitude <= 0.0:
                 continue

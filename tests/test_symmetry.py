@@ -439,10 +439,10 @@ def test_risk_appetite_verbs_no_longer_collide(asset):
     up = classify(RISK_PAIR[0])["outcomes"][asset.value].contribution
     down = classify(RISK_PAIR[1])["outcomes"][asset.value].contribution
 
-    if asset is Asset.SILVER:
-        # XAGUSD has no transmission path for risk sentiment; both directions are 0
-        assert up == 0, f"silver RISK_ON should be zero, got {up:+.3f}"
-        assert down == 0, f"silver RISK_OFF should be zero, got {down:+.3f}"
+    if asset in (Asset.SILVER, Asset.OIL):
+        # XAGUSD and USOIL have no transmission path for risk sentiment; both directions are 0
+        assert up == 0, f"{asset.value} RISK_ON should be zero, got {up:+.3f}"
+        assert down == 0, f"{asset.value} RISK_OFF should be zero, got {down:+.3f}"
         return
 
     assert up != 0.0 and down != 0.0, (

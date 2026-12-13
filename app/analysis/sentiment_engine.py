@@ -856,7 +856,7 @@ def event_tier(s: WeightedSignal) -> str:
     # "forecast"/"forecasts" should NOT be treated as opinion words.
     result_words = ("beats", "beat", "misses", "missed", "miss", "tops", "topped",
                     "exceeds", "exceeded", "falls short", "fall short", "below", "above",
-                    "than expected")
+                    "than expected", "vs", "versus")
     has_result_word = any(contains_cue(title, w) for w in result_words)
     
     opinion_words = ("analyst", "opinion", "preview", "commentary",
@@ -904,7 +904,13 @@ def _signal_weight(s: WeightedSignal, now: datetime | None) -> float:
 
     from app.analysis.cue_rules import detect_verification
     from app.analysis.release_surprise import MAX_SURPRISE_WEIGHT
-    from app.analysis.transmission_map import detect_event_types, transmission
+    from app.analysis.transmission_map import (
+        EventType,
+        detect_event_types,
+        has_oil_geopolitical_link,
+        oil_tightness_allowed,
+        transmission,
+    )
     from app.config import (
         CONFIRMED_BOOST,
         RUMOR_MULTIPLIER,
@@ -1010,7 +1016,18 @@ def _signal_weight(s: WeightedSignal, now: datetime | None) -> float:
             asset_sensitivity = 1.0
         else:
             # Look at nonzero events only (sign != 0)
-            nonzero = [et for et in detected if transmission(et, s.asset).sign != 0]
+            lowered_title = (s.title or "").lower()
+            nonzero = []
+            for et in detected:
+                if transmission(et, s.asset).sign == 0:
+                    continue
+                if s.asset is Asset.OIL:
+                    if (et in (EventType.GEOPOLITICAL_RISK, EventType.GEOPOLITICAL_DEESCALATION)
+                            and not has_oil_geopolitical_link(lowered_title)):
+                        continue
+                    if et is EventType.OIL_SUPPLY_TIGHTNESS and not oil_tightness_allowed(lowered_title):
+                        continue
+                nonzero.append(et)
             if nonzero:
                 # compute max magnitude among nonzero events
                 max_m = 0.0

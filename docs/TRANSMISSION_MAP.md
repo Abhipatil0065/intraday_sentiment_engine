@@ -1,6 +1,6 @@
 # Transmission map reference
 
-_Generated 2026-12-13 14:46 UTC by `tools/generate_transmission_docs.py`. Do not edit by hand._
+_Generated 2026-12-13 19:57 UTC by `tools/generate_transmission_docs.py`. Do not edit by hand._
 
 ## How to read this
 
@@ -49,9 +49,9 @@ An **absent** asset key is NOT the same as `[0, x]`: absent coerces to `NEUTRAL 
 | 30 | `SILVER_CHINA_DEMAND` | any of: `china pmi`, `china manufacturing pmi`, `pmi reading`, `factory output`, `factory gate`, `industrial output`<br>…+45 more | ○ no side `0.2` | ▲ bullish `1` | ○ no side `0.05` | ○ no side `0.05` |
 | 31 | `INDUSTRIAL_DEMAND` | any of: `pmi`, `manufacturing`, `factory output`, `industrial production`, `solar`, `electronics`<br>…+1 more | ○ no side `0.25` | ▲ bullish `1` | ○ no side `0.2` | ○ no side `0.05` |
 | 32 | `SILVER_INDUSTRIAL_DEMAND` | any of: `solar`, `photovoltaic`, `pv `, `solar panel`, `solar cell`, `solar farm`<br>…+47 more | ○ no side `0.1` | ▲ bullish `1` | ○ no side `0.05` | ○ no side `0.05` |
-| 33 | `COMMODITY_SUPPLY` | any of: `mine`, `mining`, `mine strike`, `mine strikes`, `miners strike`, `miners strikes`<br>…+6 more | ▲ bullish `0.6` | ▲ bullish `0.75` | ○ no side `0.1` | ○ no side `0.05` |
-| 34 | `OIL_SUPPLY_TIGHTNESS` | any of: `opec cuts`, `opec+ cuts`, `cuts output`, `output cut`, `production cut`, `supply cut`<br>…+32 more | ○ no side `0.2` | ○ no side `0.15` | ○ no side `0.1` | ▼ bearish `0.3` |
-| 35 | `OIL_SUPPLY_GLUT` | any of: `opec raises output`, `opec increases output`, `opec boost`, `opec+ raises`, `output increase`, `supply surge`<br>…+36 more | ○ no side `0.1` | ○ no side `0.1` | ○ no side `0.05` | ▲ bullish `0.2` |
+| 33 | `COMMODITY_SUPPLY` | any of: `mine`, `mining`, `mine strike`, `mine strikes`, `miners strike`, `miners strikes`<br>…+5 more | ▲ bullish `0.6` | ▲ bullish `0.75` | ○ no side `0.1` | ○ no side `0.05` |
+| 34 | `OIL_SUPPLY_TIGHTNESS` | any of: `opec cuts`, `opec+ cuts`, `cuts output`, `output cut`, `production cut`, `supply cut`<br>…+50 more | ○ no side `0.2` | ○ no side `0.15` | ○ no side `0.1` | ▼ bearish `0.3` |
+| 35 | `OIL_SUPPLY_GLUT` | any of: `opec raises output`, `opec increases output`, `opec boost`, `opec+ raises`, `output increase`, `supply surge`<br>…+62 more | ○ no side `0.1` | ○ no side `0.1` | ○ no side `0.05` | ▲ bullish `0.2` |
 | 36 | `EARNINGS_BEAT` | any of: `earnings beat`, `profit beats`, `revenue beat`, `sales beat`, `beats estimates`, `beat estimate`<br>…+17 more<br>**and** one of: `earnings`, `profit`, `revenue`, `eps`, `quarter`, `guidance`…+1 more | ○ no side `0.05` | ○ no side `0.05` | ○ no side `0.1` | ▲ bullish `1` |
 | 37 | `EARNINGS_MISS` | any of: `earnings miss`, `profit miss`, `revenue miss`, `sales miss`, `misses estimates`, `miss estimate`<br>…+20 more<br>**and** one of: `earnings`, `profit`, `revenue`, `eps`, `quarter`, `guidance`…+1 more | ○ no side `0.05` | ○ no side `0.05` | ○ no side `0.1` | ▼ bearish `1` |
 | 38 | `GUIDANCE_RAISED` | any of: `raises guidance`, `lifts guidance`, `guidance raised`, `guidance increase`, `outlook raised`, `outlook improved`<br>…+3 more | ○ no side `0.05` | ○ no side `0.05` | ○ no side `0.1` | ▲ bullish `0.95` |
