@@ -48,14 +48,16 @@ def make(asset=Asset.GOLD, direction=Direction.BULLISH,
 
 
 def _score_sign_matches_label(result) -> bool:
-    """Verify payload score sign matches the label (never NEUTRAL/NO_BIAS)."""
+    """Verify payload score sign matches the label."""
     label = result.bias.value if hasattr(result.bias, 'value') else str(result.bias)
     score = float(result.score)
     if label == "BULLISH":
         return score >= 0
     elif label == "BEARISH":
         return score <= 0
-    return False  # NEUTRAL or NO_BIAS not allowed
+    elif label == "NEUTRAL":
+        return score == 0.0
+    return False
 
 
 def _get_label(result) -> str:
@@ -216,9 +218,10 @@ def test_scenario_3_geopolitical_escalation():
     assert _get_label(r_silver) == "BULLISH", f"SILVER: expected BULLISH got {_get_label(r_silver)}"
     assert _score_sign_matches_label(r_silver), "SILVER: score sign mismatch"
     
-    # Equity card (US session) - geopolitical escalation with "fed" keyword = bearish for equities
+    # Equity card (US session) - single GEOPOLITICS signal without Step 4 EQUITY map falls < 0.15 -> NEUTRAL with bearish raw_score
     eq = build_equity_card(signals, now=NOW, session=SessionName.US)
-    assert eq.bias == "BEARISH", f"Equity: expected BEARISH got {eq.bias}"
+    assert eq.raw_score < 0.0, f"Equity: expected bearish raw_score got {eq.raw_score}"
+    assert eq.bias == "NEUTRAL", f"Equity: expected NEUTRAL (< MIN_TOTAL_WEIGHT) got {eq.bias}"
     assert _score_sign_matches_label(eq), "Equity: score sign mismatch"
 
 
@@ -240,10 +243,9 @@ def test_scenario_4_btc_etf_outflows():
     assert _get_label(r) == "BEARISH", f"BITCOIN: expected BEARISH got {_get_label(r)}"
     assert _score_sign_matches_label(r), "BITCOIN: score sign mismatch"
     
-    # GOLD and SILVER should not be affected (no transmission path)
+    # GOLD and SILVER should not be affected (no transmission path) -> NEUTRAL
     r_gold = compute(signals, Asset.GOLD, now=NOW)
-    # With no relevant signals, should carry forward DEFAULT_BIAS (BULLISH)
-    assert _get_label(r_gold) in ("BULLISH", "BEARISH")
+    assert _get_label(r_gold) == "NEUTRAL"
     assert _score_sign_matches_label(r_gold), "GOLD: score sign mismatch"
 
 

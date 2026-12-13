@@ -43,6 +43,7 @@ from __future__ import annotations
 
 BULLISH = "BULLISH"
 BEARISH = "BEARISH"
+NEUTRAL = "NEUTRAL"
 
 # P4: Conviction tier thresholds. A day trader can act on STRONG/MODERATE
 # calls; WEAK calls are "watch only".
@@ -90,29 +91,19 @@ def to_conviction(score: float, confidence: float | None,
 # label - never a strong-looking bar for a call the engine had to tie-break.
 LEAN_BULL_PCT = 51
 
-# BINARY DISPLAY CONTRACT: the output is ALWAYS BULLISH or BEARISH. There is
-# no NEUTRAL label and no 50/50 chip. On an exact 50/50 split (or any other
-# case where no side owns more than half) the display resolves to BULLISH as
-# the directional default, so a card can never render a withheld verdict.
-DEFAULT_DISPLAY_BIAS = BULLISH
+# THREE-STATE DISPLAY CONTRACT: output is BULLISH, BEARISH, or NEUTRAL.
+# An exact 50/50 split or missing/unknown bias resolves to NEUTRAL.
+DEFAULT_DISPLAY_BIAS = NEUTRAL
 
 
 def _bias_name(bias) -> str | None:
-    """
-    Normalise Bias enum / str to the engine's own vocabulary.
-
-    Returns ``None`` for anything unrecognised, which is deliberately NOT the
-    same answer as a genuine verdict. A real BULLISH/BEARISH is a decision the
-    engine made and is reported honestly; a missing or malformed value is an
-    absent decision, and resolving it from the score would be guessing. The
-    caller resolves ``None`` to the directional default (BULLISH).
-    """
+    """Normalise Bias enum / str to BULLISH, BEARISH, or NEUTRAL."""
     if bias is None:
         return None
     value = getattr(bias, "value", bias)
     text = str(value).strip().upper()
-    if text == "NO_BIAS":
-        return "NEUTRAL"
+    if text in (NEUTRAL, "NO_BIAS"):
+        return NEUTRAL
     return text if text in (BULLISH, BEARISH) else None
 
 
@@ -121,14 +112,7 @@ def _clamp_pct(value: int) -> int:
 
 
 def _leading_side(bull_pct: int) -> str:
-    """
-    The side holding more than half the split.
-
-    ``bear_pct`` is always ``100 - bull_pct``, so a bull figure above 50 makes a
-    bear figure above 50 impossible and vice versa - the two cases cannot both
-    fire. On an exact 50/50 there is no leading side, so the caller resolves to
-    the directional default (BULLISH) instead of emitting a withheld verdict.
-    """
+    """Return the side holding over 50%, or NEUTRAL on an exact 50/50 split."""
     if bull_pct > 50:
         return BULLISH
     if 100 - bull_pct > 50:
@@ -206,7 +190,10 @@ def to_display(score: float, bias, confidence: float | None = None,
     # label (LOW/MEDIUM/STRONG) shown alongside the card already tells the
     # reader how confident the engine is - shrinking the split to 50/50 at
     # near-zero confidence would contradict the named side and show "nothing".
-    if confidence is not None and name not in (BULLISH, BEARISH):
+    # When tie_break=True (|raw| < EPS) or no named directional bias, shrink
+    # toward 50/50 proportionally to low confidence so borderline low-confidence
+    # readings render cleanly as NEUTRAL 50/50.
+    if confidence is not None and (tie_break or name not in (BULLISH, BEARISH)):
         try:
             c = float(confidence)
             if c != c or c in (float("inf"), float("-inf")):
@@ -235,6 +222,8 @@ def to_display(score: float, bias, confidence: float | None = None,
             "pct": 50,
             "bull_pct": 50,
             "bear_pct": 50,
+            "conviction": to_conviction(score, confidence, contradiction_detected,
+                                        burst_total),
         }
 
     # The split must never contradict a named side. A tie-break verdict can
@@ -255,15 +244,13 @@ def to_display(score: float, bias, confidence: float | None = None,
     elif name == BEARISH:
         label, pct = BEARISH, bear_pct
     elif name == "NEUTRAL":
-        # Engine withheld a verdict: show NEUTRAL with even 50/50 split.
+        # Engine reported NEUTRAL (or legacy NO_BIAS): show NEUTRAL 50/50.
         label, pct = "NEUTRAL", 50
         bull_pct = bear_pct = 50
     else:
-        # No named side: follow the split, and on an exact 50/50 (or any other
-        # tie) resolve to the directional default BULLISH. The label is always
-        # one of the two directions - NEUTRAL is never emitted.
+        # No named side: follow the split, falling back to NEUTRAL on 50/50.
         label = _leading_side(bull_pct)
-        pct = bull_pct if label == BULLISH else bear_pct
+        pct = bull_pct if label == BULLISH else bear_pct if label == BEARISH else 50
 
     conviction = to_conviction(score, confidence, contradiction_detected,
                                burst_total)

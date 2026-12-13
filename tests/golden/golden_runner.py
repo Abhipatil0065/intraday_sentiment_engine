@@ -316,7 +316,7 @@ def _relevance_for(case: GoldenCase, asset, category) -> float:
     from app.analysis.asset_relevance import relevance_for as _rel
 
     try:
-        return _rel(asset, category, case.title)
+        return _rel(category, asset, case.title)
     except (KeyError, TypeError):
         return 0.0
 
@@ -374,11 +374,12 @@ def check_case(result: RowResult) -> list:
                     f"cat={result.category}"),
         ))
 
-    # 3. compute() must publish a label consistent with the resolved
-    #    direction. A directionless signal cannot move a single-item score,
-    #    so it must land on the carry-forward default with score 0.
+    # 3. compute() must publish NEUTRAL with score=0 when weight < MIN_TOTAL_WEIGHT
+    #    (0.15) or balanced, and must match result.direction when above the floor
+    #    (never naming the opposite side).
     if result.direction in ("BULLISH", "BEARISH"):
-        if result.bias != result.direction:
+        valid_subfloor = (result.bias == "NEUTRAL" and result.confidence == 0.0)
+        if result.bias != result.direction and not valid_subfloor:
             failures.append(Failure(
                 case_id=case.id, asset=case.expected_asset,
                 what="compute bias",

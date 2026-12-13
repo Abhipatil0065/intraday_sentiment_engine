@@ -163,16 +163,24 @@ def write_bias_snapshots(session, verdicts: Sequence[AssetVerdict]) -> int:
         adjusted_verdicts: list[AssetVerdict] = []
         for v in verdicts:
             raw = v.raw_score if v.raw_score is not None else v.score
-            adjusted, baseline = adjusted_score(raw, baselines.get(v.asset.value))
+            is_neutral = str(v.bias).upper() in ("NEUTRAL", "NO_BIAS")
+            if is_neutral:
+                pub_score = 0.0
+                baseline = baselines.get(v.asset.value)
+                was_adjusted = False
+            else:
+                pub_score, baseline = adjusted_score(raw, baselines.get(v.asset.value))
+                was_adjusted = bool(baseline is not None
+                                    and abs(raw) >= settings.baseline_min_score)
             adjusted_verdicts.append(AssetVerdict(
-                asset=v.asset, score=float(adjusted), confidence=v.confidence,
-                bias=v.bias, article_count=v.article_count,
+                asset=v.asset, score=float(pub_score), confidence=v.confidence,
+                bias="NEUTRAL" if is_neutral else v.bias,
+                article_count=v.article_count,
                 last_signal_age_min=v.last_signal_age_min,
                 bull_drivers=v.bull_drivers, bear_drivers=v.bear_drivers,
                 raw_score=float(raw), baseline_score=(None if baseline is None
                                                       else float(baseline)),
-                adjusted=bool(baseline is not None
-                               and abs(raw) >= settings.baseline_min_score),
+                adjusted=was_adjusted,
             ))
 
         rows = build_rows(adjusted_verdicts)

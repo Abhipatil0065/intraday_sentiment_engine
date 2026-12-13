@@ -14,19 +14,15 @@ THE NEW CONTRACT
 ----------------
     score      -100 .. +100   signed, continuous, honest about magnitude
     confidence   0 .. 1       how much the evidence actually supports it
-    bias        BULLISH | BEARISH         (binary - never NO_BIAS / NEUTRAL)
+    bias       BULLISH | BEARISH | NEUTRAL   three-state intraday verdict
 
-BINARY BIAS CONTRACT
----------------------
-The label is the SIGN of the net news score: positive -> BULLISH, negative ->
-BEARISH. A score inside +/- EPS (one named constant) has no sign worth
-trusting, so the side of the highest-weight, newest directional signal breaks
-the tie. When an asset has NO signals in the window the last published bias is
-carried forward with ``stale=True`` (history is kept per asset, and per region
-for the equity card); with no history at all the newest article's direction is
-used, and failing that the documented ``DEFAULT_BIAS`` constant. Confidence is
-still computed and reported, but it no longer gates the label: the engine
-always names a side, because a day trader cannot act on "I do not know".
+THREE-STATE NEUTRAL / NO SIGNAL CONTRACT
+----------------------------------------
+Empty windows, purely directionless (NEUTRAL/MIXED) news, sub-floor thin
+evidence (< MIN_TOTAL_WEIGHT), and balanced/conflicting directional evidence
+inside +/- EPS explicitly report ``Bias.NEUTRAL`` with ``score = 0.0`` and
+``stale = False`` instead of guessing via a default bullish bias, forced
+tie-break, or carrying forward an old bias.
 
 FINAL WEIGHT FORMULA (item 6 - one magnitude, one event weight)
 -------------------------------------------------------------
@@ -110,16 +106,11 @@ def _maybe_reset_bias_history() -> None:
 
 
 class Bias(str, Enum):
-    """BULLISH/BEARISH are the only verdicts compute() returns (binary bias).
-
-    NO_BIAS is kept strictly for wire- and storage-compatibility (display
-    fail-safe mapping, legacy rows, schema defaults) - compute() never
-    returns it any more.
-    """
+    """Three-state intraday bias emitted by the sentiment engine."""
 
     BULLISH = "BULLISH"
     BEARISH = "BEARISH"
-    NO_BIAS = "NO_BIAS"
+    NEUTRAL = "NEUTRAL"
 
 
 STRENGTH_MULT = {
@@ -198,7 +189,7 @@ EPS = 12.0
 
 # Used only when there are no signals, no history AND no newest article:
 # a documented constant, never a silent coin flip. Strictly directional.
-DEFAULT_BIAS = Bias.BULLISH
+DEFAULT_BIAS = Bias.NEUTRAL
 
 # The ONE lean a tie-break verdict is allowed to show: +/- TIEBREAK_LEAN maps
 # to a 51/49 split (bull_pct = round(50 + score / 2)), so a call the engine
@@ -242,11 +233,14 @@ def payload_score(raw_score: float, bias) -> float:
     """
     The score a payload may show for ``bias``.
 
-    Always the raw net score, unchanged. The label is the sign of the raw
-    score (or the tie-break), so the score always agrees with the badge and
-    the bar never contradicts it. The raw value survives on ``raw_score``
-    for logging only, never in the payload.
+    Returns ``0.0`` when ``bias`` is ``NEUTRAL`` (or legacy ``NO_BIAS``) so a
+    no-signal or conflicting-evidence verdict always publishes an exact 0.0
+    score while keeping ``raw_score`` for audit logging. Otherwise returns the
+    raw net score unchanged.
     """
+    bias_val = getattr(bias, "value", bias)
+    if str(bias_val).upper() in ("NEUTRAL", "NO_BIAS"):
+        return 0.0
     return float(raw_score)
 
 # Task 8: stability (no whipsaw) constants.
@@ -378,9 +372,13 @@ def _should_flip(bull: float, bear: float, current_bias: Bias,
       6. Hold-time gate -> refuse to flip again inside FLIP_HOLD_MINUTES.
       7. Margin gate -> flip only when the score cleared by the margin.
     """
-    # No current bias (first run) - just use the computed bias
+    # No current bias (first run) - take computed directional side or NEUTRAL.
     if current_bias is None:
-        return True, Bias.BULLISH if bull > bear else Bias.BEARISH
+        if bull > bear:
+            return True, Bias.BULLISH
+        if bear > bull:
+            return True, Bias.BEARISH
+        return True, Bias.NEUTRAL
 
     # Compute the score from current bull/bear weights
     total = bull + bear
@@ -533,7 +531,7 @@ class SentimentResult:
     # bias labels, flip margin and stability-hold logic.
     damped_score: float = 0.0
     confidence: float = 0.0
-    bias: Bias = Bias.BULLISH
+    bias: Bias = Bias.NEUTRAL
     mode: str = "heuristic"
     drivers: list[Driver] = field(default_factory=list)
     conflict: Driver | None = None
@@ -553,8 +551,7 @@ class SentimentResult:
     event_risk_note: str = ""
     contributing_articles: int = 0
     contributing_clusters: int = 0
-    # True when there were no signals and the bias was carried forward from
-    # history (or from the newest article / DEFAULT_BIAS when there is none).
+    # Kept for schema compatibility; NEUTRAL verdicts report stale=False.
     stale: bool = False
     # Number of signals that reached this asset in the window. 0 on a stale
     # (carried-forward) verdict - the point of stale is that nothing new was
@@ -1056,68 +1053,18 @@ def _directional_bias(direction: Direction | None) -> Bias | None:
 def _tie_break_bias(signals: Sequence[WeightedSignal],
                     history_key: str | None = None,
                     now: datetime | None = None) -> Bias:
-    """
-    The |score| < EPS tie-break: the side of the highest-weight, NEWEST signal.
+    """Retired forced tie-break helper (kept only for legacy imports).
 
-    "Weight" is the signal's magnitude (final weight x strength) - how much it
-    actually moved the net score - and publication time breaks equal magnitudes
-    in favour of the fresher headline.
-
-    ALWAYS returns BULLISH or BEARISH - never None, NEUTRAL, or MIXED:
-      1. Directional signals exist -> highest weight wins; equal weight is
-         broken by the newest published_at.
-      2. No directional signals  -> carry forward recall_bias(history_key).
-      3. No history at all       -> DEFAULT_BIAS (BULLISH).
+    Inside +/- EPS, conflicting or insufficient evidence now returns
+    ``Bias.NEUTRAL`` rather than guessing a side.
     """
-    best: WeightedSignal | None = None
-    best_key: tuple[float, float] | None = None
-    for s in signals:
-        if _directional_bias(s.direction) is None:
-            continue
-        weight = _signal_weight(s, now)
-        magnitude = weight * STRENGTH_MULT.get(s.strength, 0.45)
-        ts = _ensure_aware(s.published_at).timestamp() if s.published_at else 0.0
-        key = (magnitude, ts)
-        if best_key is None or key > best_key:
-            best, best_key = s, key
-    if best is not None:
-        return _directional_bias(best.direction) or DEFAULT_BIAS
-    # No directional signal: carry forward the last published bias for this
-    # key instead of inventing one. DEFAULT_BIAS when there is no history.
-    if history_key is not None:
-        carried = recall_bias(history_key)
-        if carried is not None:
-            return carried
-    return DEFAULT_BIAS
+    return Bias.NEUTRAL
 
 
 def _carry_forward_bias(signals: Sequence[WeightedSignal],
                         history_key: str) -> tuple[Bias, str]:
-    """
-    No signals for this asset: reuse the last published bias (stale=True).
-
-    History first - that is the verdict the trader last saw. With no history
-    at all, the newest article's direction; failing that, DEFAULT_BIAS.
-    """
-    last = recall_bias(history_key)
-    if last is not None:
-        return (last,
-                "No news in the window; carrying forward the last published "
-                "bias (stale).")
-    newest: WeightedSignal | None = None
-    newest_ts = 0.0
-    for s in signals:
-        if _directional_bias(s.direction) is None:
-            continue
-        ts = _ensure_aware(s.published_at).timestamp() if s.published_at else 0.0
-        if newest is None or ts > newest_ts:
-            newest, newest_ts = s, ts
-    if newest is not None:
-        return (_directional_bias(newest.direction) or DEFAULT_BIAS,
-                "No history for this asset; direction taken from the newest "
-                "article (stale).")
-    return (DEFAULT_BIAS,
-            "No news and no history; using DEFAULT_BIAS (stale).")
+    """Retired carry-forward helper: empty windows now emit Bias.NEUTRAL."""
+    return (Bias.NEUTRAL, "No relevant news in the window (NEUTRAL / NO SIGNAL).")
 
 
 def _top_drivers(items: Sequence[tuple[float, WeightedSignal]],
@@ -1184,24 +1131,17 @@ def compute(signals: Sequence[WeightedSignal], asset: Asset,
             event_risk: bool = False,
             event_risk_note: str = "",
             history_key: str | None = None) -> SentimentResult:
-    """
-    Aggregate every weighted signal for one asset into a verdict.
+    """Aggregate weighted signals into the three-state asset verdict.
 
-    BINARY BIAS: the label is the sign of the net news score - positive
-    BULLISH, negative BEARISH - with the |score| < EPS tie broken by the
-    heaviest, newest directional signal. No signals at all carries the last
-    published bias forward (stale=True), falling back to the newest article's
-    direction and then DEFAULT_BIAS. Never returns NO_BIAS / NEUTRAL.
-
-    STABILITY (Task 8): bias only flips if (a) opposite side exceeds current
-    by FLIP_MARGIN, OR (b) a fresh Tier 1 item points the other way.
-    Minimum hold time FLIP_HOLD_MINUTES between flips (except Tier 1).
-    When bias is held, payload score sign matches label (via payload_score),
-    confidence stays low for held-but-weak calls.
-
-    ``history_key`` namespaces the carry-forward state; it defaults to the
-    asset symbol and is set to "EQUITY:<region>" by the equity card so a
-    proxy scoring run cannot pollute an asset's own history.
+    - Case 1 (empty / irrelevant): no relevant signals -> ``Bias.NEUTRAL``,
+      ``score=0.0``, ``signal_count=0``.
+    - Case 2 (relevant but neutral / sub-floor): zero directional weight or
+      ``total_weight < MIN_TOTAL_WEIGHT`` -> ``Bias.NEUTRAL``, ``score=0.0``,
+      ``signal_count > 0``.
+    - Case 3 (conflicting evidence): opposing directional sides offset inside
+      ``+/- EPS`` -> ``Bias.NEUTRAL``, ``score=0.0``, ``conflict`` and
+      both ``bull_drivers`` / ``bear_drivers`` preserved.
+    - Otherwise ``BULLISH`` (``raw >= +EPS``) or ``BEARISH`` (``raw <= -EPS``).
     """
     _maybe_reset_bias_history()
     # P2/P3: session-scoped + timeframe-scoped bias key.
@@ -1219,19 +1159,15 @@ def compute(signals: Sequence[WeightedSignal], asset: Asset,
     mode = _mode_for(relevant)
 
     if not relevant:
-        bias, note = _carry_forward_bias(signals, key)
-        remember_bias(key, bias)
-        # bull_weight/bear_weight stay at their dataclass default of 0.0: this
-        # branch is reached when `not relevant`, so there is no aggregate to
-        # report. (They are computed further down, so passing them here would
-        # raise UnboundLocalError.)
         return SentimentResult(
-            asset=asset, score=0.0, confidence=0.0, bias=bias,
-            mode=mode, contributing_articles=0, contributing_clusters=0,
+            asset=asset, score=0.0, raw_score=0.0, confidence=0.0,
+            bias=Bias.NEUTRAL, mode=mode,
+            contributing_articles=0, contributing_clusters=0,
             event_risk=event_risk, event_risk_note=event_risk_note,
-            stale=True, signal_count=0,
+            stale=False, signal_count=0,
             burst_bull=0, burst_bear=0,
-            note=note, damped_score=0.0,
+            note="No relevant news in the window (NEUTRAL / NO SIGNAL).",
+            damped_score=0.0,
             confidence_label="LOW",
             session=session,
             timeframe=timeframe,
@@ -1272,131 +1208,72 @@ def compute(signals: Sequence[WeightedSignal], asset: Asset,
     # Total directional weight for dampening
     total_weight = bull + bear
 
-    # NO_BIAS gate: total weight below minimum returns a binary bias without
-    # writing to remember_bias or overwriting the last real bias.
+    # Weight / directionless gate: relevant items with zero directional weight
+    # or total directional weight below MIN_TOTAL_WEIGHT withhold a directional
+    # call as NEUTRAL instead of forcing a weak binary lean or carrying forward.
     if total_weight < MIN_TOTAL_WEIGHT:
-        # Compute drivers for the early return (same logic as below)
-        leading_for_min = bull_items if (bull > bear) else bear_items
-        drivers_early = _top_drivers(leading_for_min)
         conflict_early = _strongest_conflict(bull_items, bear_items)
         bull_drivers_early = _top_drivers(bull_items)
         bear_drivers_early = _top_drivers(bear_items)
-        # Determine binary bias: stronger side wins; if tied, use history or tie-break
-        if bull > bear:
-            weak_bias = Bias.BULLISH
-            is_stale = False
-            stale_note = "Weak evidence: total weight below minimum"
-        elif bear > bull:
-            weak_bias = Bias.BEARISH
-            is_stale = False
-            stale_note = "Weak evidence: total weight below minimum"
+        if total_weight == 0.0:
+            neutral_note = "Relevant news has no directional signal (NEUTRAL / NO SIGNAL)."
         else:
-            carried = recall_bias(key)
-            weak_bias = carried if carried is not None else _tie_break_bias(relevant, history_key=key, now=now)
-            is_stale = True
-            stale_note = "No directional evidence; label carried over (stale)"
-        # The weighted lean is PUBLISHED, not discarded. This branch used to
-        # return score / raw_score / damped_score = 0.0, and the dashboard
-        # projects the score straight onto the card
-        # (bull_pct = round(50 + score / 2), display.to_display). Every poll
-        # whose evidence sat under the weight floor therefore froze every card
-        # on "BULLISH 50% / BEARISH 50%" even though the lean was computable
-        # from the same two totals that picked the label.
-        #
-        # The lean is scaled by how much of the floor the evidence reached, so
-        # a card fades toward an even split as the evidence thins (a lone
-        # stale headline can no longer draw a near-100% bar) and the published
-        # number is continuous across the gate: at exactly MIN_TOTAL_WEIGHT
-        # the scale is 1.0, and this branch is not taken past it. raw_score
-        # keeps the UNSCALED ratio so the audit trail is unaffected.
-        weak_raw = _score_from(bull, bear)
-        weak_score = payload_score(
-            round(weak_raw * min(1.0, total_weight / MIN_TOTAL_WEIGHT), 1),
-            weak_bias)
-        weak_confidence = min(
-            _confidence_from(bull, bear, agg["directionless"], agg["used"]),
-            TIEBREAK_MAX_CONFIDENCE)
+            neutral_note = (
+                f"Evidence below minimum weight floor ({MIN_TOTAL_WEIGHT:.2f}); "
+                "withholding signal (NEUTRAL)."
+            )
+        weak_raw = _score_from(bull, bear) if total_weight > 0.0 else 0.0
         return SentimentResult(
-            asset=asset, score=weak_score, raw_score=weak_raw,
+            asset=asset, score=0.0, raw_score=weak_raw,
             bull_weight=bull, bear_weight=bear,
-            damped_score=weak_score, confidence=weak_confidence,
-            bias=weak_bias, mode=mode,
-            drivers=drivers_early, conflict=conflict_early,
+            damped_score=0.0, confidence=0.0,
+            bias=Bias.NEUTRAL, mode=mode,
+            drivers=[], conflict=conflict_early,
             bull_drivers=bull_drivers_early, bear_drivers=bear_drivers_early,
             delta_60m=_delta_60m(list(signals), asset, now),
             event_risk=event_risk, event_risk_note=event_risk_note,
             contributing_articles=agg["used"], contributing_clusters=agg["clusters"],
-            stale=is_stale, signal_count=len(relevant),
+            stale=False, signal_count=len(relevant),
             burst_bull=agg["burst_bull"], burst_bear=agg["burst_bear"],
-            note=stale_note,
+            note=neutral_note,
             contradiction_detected=contradiction_detected,
-            confidence_label=confidence_label_for(weak_confidence, True),
+            confidence_label="LOW",
             session=session,
             timeframe=timeframe,
         )
 
-    # BINARY BIAS: label = sign of the net news score. Inside EPS the sign is
-    # not trustworthy, so the heaviest, newest directional signal breaks the
-    # tie. Confidence is reported but never gates the label.
+    # Three-state classification: clear directional margin (|raw| >= EPS)
+    # emits BULLISH/BEARISH; balanced or conflicting evidence inside +/- EPS
+    # emits NEUTRAL with score=0.0 (never forced via tie-break).
     raw = score
+    note = ""
     if abs(raw) >= EPS:
         computed_bias = Bias.BULLISH if raw > 0 else Bias.BEARISH
     else:
-        # Item 5: low confidence - if confidence is too low, we still produce
-        # a binary call via tie-break but cap confidence and mark LOW quality.
-        if confidence < FLIP_MIN_CONFIDENCE:
-            confidence = min(confidence, TIEBREAK_MAX_CONFIDENCE)
-        computed_bias = _tie_break_bias(relevant, history_key=key, now=now)
-        # A tie-break is a weak call: cap the confidence low so the payload
-        # still reads as weak once the label is forced to name a side.
+        computed_bias = Bias.NEUTRAL
         confidence = min(confidence, TIEBREAK_MAX_CONFIDENCE)
+        note = (
+            f"Conflicting or balanced directional evidence (|raw_score| < {EPS:.1f}); "
+            "withholding signal (NEUTRAL)."
+        )
 
-    # Dampened score for display/cue strength (raw used for bias/flip/stability)
-    damped = _damped_score(raw, total_weight)
+    damped = _damped_score(raw, total_weight) if computed_bias is not Bias.NEUTRAL else 0.0
 
-    # Drivers are reported on the side the CURRENT SIGNALS point to (computed_bias),
-    # not the held bias. This ensures drivers reflect what the news is saying now.
-    # The bull_drivers/bear_drivers always show both sides for the dashboard.
-    leading = bull_items if computed_bias is Bias.BULLISH else bear_items
+    leading = (
+        bull_items if computed_bias is Bias.BULLISH
+        else bear_items if computed_bias is Bias.BEARISH
+        else []
+    )
     drivers = _top_drivers(leading)
     conflict = _strongest_conflict(bull_items, bear_items)
-    # Both sides kept separately for the dashboard, which shows a bullish box
-    # and a bearish box side by side rather than only the leading side.
     bull_drivers = _top_drivers(bull_items)
     bear_drivers = _top_drivers(bear_items)
 
     final_bias = computed_bias
     score = payload_score(raw, final_bias)
-    # Only remember non-tie-break verdicts (abs(raw) >= EPS) so
-    # carry-forward has a real verdict to reuse.
-    if abs(raw) >= EPS:
+    if final_bias in (Bias.BULLISH, Bias.BEARISH):
         remember_bias(key, final_bias)
-    note = ""
-    low_quality = abs(raw) < EPS
-    if contradiction_detected:
-        low_quality = True
-
-    # Dampened score for display/cue strength (raw used for bias/flip/stability)
-    damped = _damped_score(raw, total_weight)
-
-    # Drivers are reported on the side the CURRENT SIGNALS point to (computed_bias),
-    # not the held bias. This ensures drivers reflect what the news is saying now.
-    # The bull_drivers/bear_drivers always show both sides for the dashboard.
-    leading = bull_items if computed_bias is Bias.BULLISH else bear_items
-    drivers = _top_drivers(leading)
-    conflict = _strongest_conflict(bull_items, bear_items)
-    # Both sides kept separately for the dashboard, which shows a bullish box
-    # and a bearish box side by side rather than only the leading side.
-    bull_drivers = _top_drivers(bull_items)
-    bear_drivers = _top_drivers(bear_items)
-
-    if not note and abs(raw) < EPS:
-        if bull + bear <= 0:
-            note = ("No directional signal in the window; DEFAULT_BIAS taken "
-                    "as the binary verdict.")
-        else:
-            note = ("Net score inside EPS; direction taken from the heaviest, "
-                    "newest signal (binary tie-break).")
+    low_quality = (final_bias is Bias.NEUTRAL) or contradiction_detected
 
     return SentimentResult(
         asset=asset,

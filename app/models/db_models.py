@@ -194,7 +194,7 @@ class SentimentSnapshot(Base):
     # it back when scoring.
     baseline_score: Mapped[float | None] = mapped_column(Float, nullable=True)
     confidence: Mapped[float] = mapped_column(Float, default=0.0)  # 0..1
-    bias: Mapped[str] = mapped_column(String(16), default="NO_BIAS")
+    bias: Mapped[str] = mapped_column(String(16), default="NEUTRAL")
     mode: Mapped[str] = mapped_column(String(24), default="heuristic")
     delta_60m: Mapped[float] = mapped_column(Float, default=0.0)
     event_risk: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -267,7 +267,7 @@ class BiasSnapshot(Base):
     timestamp_ist: Mapped[str] = mapped_column(String(32), default="")
     asset: Mapped[str] = mapped_column(String(12), index=True)
 
-    bias: Mapped[str] = mapped_column(String(16), default="NO_BIAS")
+    bias: Mapped[str] = mapped_column(String(16), default="NEUTRAL")
     score: Mapped[float] = mapped_column(Float, default=0.0)
     confidence: Mapped[float] = mapped_column(Float, default=0.0)
 

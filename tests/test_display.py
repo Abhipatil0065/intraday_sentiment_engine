@@ -58,26 +58,15 @@ def test_split_follows_the_score_direction():
 @pytest.mark.parametrize("score, expected, expected_pct", [
      (40, "BULLISH", 70),
      (3, "BULLISH", 52),
-     (1, "BULLISH", 50),   # round(50.5) -> 50 (banker's rounding); no side over
-                            # half, so the directional default names the chip
-     (0, "BULLISH", 50),
-     (-1, "BULLISH", 50),
+     (1, "NEUTRAL", 50),   # round(50.5) -> 50 (banker's rounding); exact 50/50 -> NEUTRAL
+     (0, "NEUTRAL", 50),
+     (-1, "NEUTRAL", 50),
      (-3, "BEARISH", 52),
      (-40, "BEARISH", 70),
   ])
 def test_label_names_the_side_over_fifty_percent(score, expected, expected_pct):
-    """
-    Required case: the top of the card must never read NEUTRAL.
-
-    The binary bias contract means the chip is always BULLISH or BEARISH. On an
-    even 50/50 split (or any other tie) the display resolves to BULLISH as the
-    directional default, so a card can never render a withheld verdict. A side
-    the engine named is still never downgraded.
-
-    This test uses an unrecognised bias (empty string) to verify the fallback
-    behavior, since NO_BIAS now explicitly produces NEUTRAL.
-    """
-    d = to_display(score, "")  # unrecognised -> fallback to directional default
+    """Unrecognised bias resolves by split > 50%, or NEUTRAL at an exact 50/50."""
+    d = to_display(score, "")
     assert d["label"] == expected, (
         f"score={score} split {d['bull_pct']}/{d['bear_pct']} labelled "
         f"{d['label']}, expected {expected}")
@@ -88,6 +77,8 @@ def test_label_names_the_side_over_fifty_percent(score, expected, expected_pct):
         assert d["pct"] == d["bull_pct"] >= 50
     elif expected == "BEARISH":
         assert d["pct"] == d["bear_pct"] >= 50
+    else:
+        assert d["bull_pct"] == d["bear_pct"] == 50
 
 
 def test_thin_lean_is_named_rather_than_withheld():
@@ -146,12 +137,13 @@ def test_bias_accepts_enum_and_string():
 
     assert to_display(10, Bias.BULLISH)["label"] == "BULLISH"
     assert to_display(10, "BULLISH")["label"] == "BULLISH"
-    # NO_BIAS produces NEUTRAL label with 50/50 split.
-    d = to_display(10, Bias.NO_BIAS)
+    # NEUTRAL (and legacy NO_BIAS) produce NEUTRAL label with 50/50 split.
+    d = to_display(10, Bias.NEUTRAL)
     assert d["label"] == "NEUTRAL"
     assert d["pct"] == 50
     assert d["bull_pct"] == 50
     assert d["bear_pct"] == 50
+    assert to_display(10, "NEUTRAL") == d
     assert to_display(10, "NO_BIAS") == d
     assert to_display(80, "BULLISH")["bull_pct"] > \
         to_display(80, "BULLISH")["bear_pct"]
@@ -254,13 +246,12 @@ def test_js_fallback_mirrors_the_python_rule():
     """
     html = _html()
     disp_js = html.split("function disp(", 1)[1].split("function verdictClass", 1)[0]
-    # A named side still wins outright.
+    # A named side wins outright (and NEUTRAL yields NEUTRAL 50/50).
     assert "bias==='BULLISH'" in disp_js and "bias==='BEARISH'" in disp_js
+    assert "bias==='NEUTRAL'" in disp_js
     # Otherwise the side past 50% is what gets named, both ways round.
     assert "bull>50" in disp_js and "100-bull>50" in disp_js
-    # The label branches on the split, so a plain "NO_BIAS -> NEUTRAL" shortcut
-    # (the old rule) must not reappear in any form.
-    assert "NO_BIAS" not in disp_js
+    assert "label='NEUTRAL'" in disp_js
 
 
 def test_js_fallback_matches_python_split_arithmetic():
@@ -471,8 +462,8 @@ def test_existing_drivers_field_is_unchanged():
                           strength=ImpactStrength.VERY_HIGH, relevance=0.9)
     result = compute([bull, bear], Asset.GOLD)
     assert len(result.drivers) <= 3
-    # A NO_BIAS result still reports drivers, per the existing note wording.
-    assert result.drivers or result.bias.value == "NO_BIAS"
+    # Balanced conflict returns NEUTRAL with bull_drivers/bear_drivers preserved.
+    assert result.drivers or result.bias.value == "NEUTRAL"
 
 
 def test_api_block_exposes_both_driver_sides(session):
@@ -554,8 +545,8 @@ def test_no_bias_is_still_stated_in_the_verdict_chip():
     html = _html()
     assert "verdictClass(d.label)" in html
     chip = html.split("function verdictClass", 1)[1].split("function", 1)[0]
-    assert "'NO_BIAS'" in chip, (
-        "a NEUTRAL verdict must still map to the greyed NO_BIAS chip")
+    assert "'NEUTRAL'" in chip, (
+        "a NEUTRAL verdict must map to the neutral chip style")
 
 
 def test_box_figures_are_larger_than_caption_text():
@@ -642,15 +633,12 @@ def test_decision_log_path_is_untouched_by_display():
 
 
 def test_no_bias_gate_is_removed():
-    """
-    Task 1: the old score/confidence gate (_decide) that withheld a label is
-    gone. A signed score always names a side and confidence never gates it.
-    """
+    """Old _decide gate stays removed; Step 3 empty windows emit NEUTRAL."""
     from app.analysis import sentiment_engine as se
 
-    assert not hasattr(se, "_decide"), "the NO_BIAS gate must stay removed"
+    assert not hasattr(se, "_decide"), "the old _decide gate must stay removed"
     r = se.compute([], se.Asset.GOLD)
-    assert r.bias.value in ("BULLISH", "BEARISH")
+    assert r.bias is se.Bias.NEUTRAL
 
 
 # --------------------------------------------------------------------------
@@ -692,17 +680,13 @@ def test_api_block_still_exposes_score_and_confidence(session):
 
 
 def test_empty_state_block_is_directional_and_even(session):
-    """
-    With nothing stored, _block must produce the explicit empty state - and
-    NO_BIAS means it returns NO_BIAS which to_display renders as NEUTRAL
-    with a 50/50 split.
-    """
+    """With nothing stored, _block returns explicit NEUTRAL 50/50."""
     from app.main import _block
 
     empty = _block(session, "ZZZ_NO_SUCH_ASSET", "MARKET_PREP")
     assert empty["score"] == 0.0
     assert empty["confidence"] == 0.0
-    assert empty["bias"] == "NO_BIAS"
+    assert empty["bias"] == "NEUTRAL"
     assert empty["display"]["label"] == "NEUTRAL"
     assert empty["display"]["pct"] == 50
     assert empty["display"]["bull_pct"] == 50

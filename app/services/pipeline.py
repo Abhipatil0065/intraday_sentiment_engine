@@ -1335,6 +1335,7 @@ def _recompute_sentiment(session, stats: IngestStats):
         # compute() and would otherwise be the last write to the shared
         # per-asset state.
         if (not current_result.stale
+                and getattr(current_result.bias, "value", current_result.bias) in ("BULLISH", "BEARISH")
                 and current_result.confidence > 0.0
                 and current_result.confidence_label != "LOW"):
             # P2: remember bias per (asset, session, timeframe) so session-scoped

@@ -142,7 +142,8 @@ def test_only_low_impact_news_leaves_an_empty_card():
     assert r.contributing_articles == 0
     assert r.signal_count == 2, "the items existed, they simply did not count"
     assert r.score == 0.0
-    assert r.stale is True
+    assert r.bias is Bias.NEUTRAL
+    assert r.stale is False
 
 
 def test_burst_bonus_ignores_gated_signals():

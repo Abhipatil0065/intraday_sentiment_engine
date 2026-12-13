@@ -101,7 +101,7 @@ class SentimentBlock(BaseModel):
     scope: str = "CURRENT"
     score: float = 0.0            # -100 .. +100
     confidence: float = 0.0       # 0 .. 1
-    bias: str = "BULLISH"         # BULLISH | BEARISH | NEUTRAL
+    bias: str = "NEUTRAL"         # BULLISH | BEARISH | NEUTRAL
     mode: str = "heuristic"       # LLM/heuristic stamp on every result
     drivers: list[DriverOut] = Field(default_factory=list)
     conflict: DriverOut | None = None
@@ -152,7 +152,7 @@ class EquityCard(BaseModel):
     symbol: str = "SPX / NDX"
     score: float = 0.0            # -100 .. +100
     confidence: float = 0.0       # 0 .. 1
-    bias: str = "BULLISH"         # BULLISH | BEARISH | NEUTRAL
+    bias: str = "NEUTRAL"         # BULLISH | BEARISH | NEUTRAL
     mode: str = "heuristic"
     drivers: list[DriverOut] = Field(default_factory=list)
     contributing_articles: int = 0

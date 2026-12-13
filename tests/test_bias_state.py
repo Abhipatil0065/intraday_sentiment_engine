@@ -69,7 +69,7 @@ def test_result_exposes_score_confidence_and_bias():
     r = compute([make()], Asset.GOLD)
     assert -100.0 <= r.score <= 100.0
     assert 0.0 <= r.confidence <= 1.0
-    assert r.bias in (Bias.BULLISH, Bias.BEARISH, Bias.NO_BIAS)
+    assert r.bias in (Bias.BULLISH, Bias.BEARISH, Bias.NEUTRAL)
 
 
 def test_bull_pct_and_bear_pct_are_gone():
@@ -96,22 +96,19 @@ def test_mode_is_stamped_on_every_result():
         assert r.mode in ("heuristic", "llm", "mixed")
 
 
-def test_no_signals_carries_forward_with_zero_confidence():
+def test_no_signals_returns_neutral_with_zero_confidence():
     r = compute([], Asset.GOLD)
-    assert r.bias in (Bias.BULLISH, Bias.BEARISH)
+    assert r.bias is Bias.NEUTRAL
     assert r.confidence == 0.0
     assert r.score == 0.0
-    assert r.stale is True
+    assert r.stale is False
 
 
-# --------------------------------------------------------------------------
-# Binary bias: a side is always named, never withheld as NO_BIAS
-# --------------------------------------------------------------------------
-def test_all_directionless_items_produce_a_binary_verdict():
+def test_all_directionless_items_produce_neutral_verdict():
     signals = [make(direction=Direction.NEUTRAL, title="filing"),
                make(direction=Direction.MIXED, title="two-sided")]
     r = compute(signals, Asset.GOLD)
-    assert r.bias in (Bias.BULLISH, Bias.BEARISH)
+    assert r.bias is Bias.NEUTRAL
 
 
 def test_tiny_net_score_is_low_confidence():
@@ -119,7 +116,7 @@ def test_tiny_net_score_is_low_confidence():
                       strength=ImpactStrength.LOW,
                       importance=EconomicImportance.LOW)], Asset.GOLD)
     if abs(r.score) < _min_score():
-        assert r.bias in (Bias.BULLISH, Bias.BEARISH)
+        assert r.bias is Bias.NEUTRAL
         assert r.confidence_label == "LOW"
 
 
@@ -129,10 +126,10 @@ def test_low_confidence_is_no_bias_even_with_a_signed_score():
     signals.append(make(direction=Direction.BEARISH, title="bear", cluster_id="cb"))
     r = compute(signals, Asset.GOLD)
     if r.confidence < _min_conf():
-        assert r.bias is Bias.NO_BIAS
+        assert r.bias is Bias.NEUTRAL
 
 
-def test_balanced_conflict_still_names_a_side():
+def test_balanced_conflict_returns_neutral():
     signals = []
     for i in range(3):
         signals.append(make(direction=Direction.BULLISH, title=f"bull {i}",
@@ -141,7 +138,7 @@ def test_balanced_conflict_still_names_a_side():
                             cluster_id=f"r{i}"))
     r = compute(signals, Asset.GOLD)
     assert abs(r.score) < 25.0
-    assert r.bias in (Bias.BULLISH, Bias.BEARISH)
+    assert r.bias is Bias.NEUTRAL
 
 
 # --------------------------------------------------------------------------

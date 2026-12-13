@@ -351,11 +351,13 @@ def test_recompute_without_the_flag_floors_the_headline(
         gold = _gold_snapshots(session)
 
     assert gold
-    score = gold[0].score
-    assert score != 0.0, (
-        "Step 7: a floored signal must still move the score"
+    assert gold[0].bias == "NEUTRAL"
+    assert gold[0].score == 0.0
+    assert gold[0].raw_score != 0.0, (
+        "Step 7 + Step 3: a floored signal below MIN_TOTAL_WEIGHT records "
+        "its raw direction in raw_score while publishing NEUTRAL score=0.0"
     )
-    assert abs(score) < 50.0, (
+    assert abs(gold[0].score) < 50.0, (
         "Step 7: the floored contribution must stay in the weak band, "
-        "never a full lean (got %s)" % score
+        "never a full lean (got %s)" % gold[0].score
     )

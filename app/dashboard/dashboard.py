@@ -129,7 +129,7 @@ def display_of(block: dict) -> dict:
         return d
     # Fallback: reproduce server-side display.py arithmetic from score/bias.
     score = float(block.get("score", 0) or 0)
-    bias = block.get("bias") or "NO_BIAS"
+    bias = block.get("bias") or "NEUTRAL"
     conf = block.get("confidence")
     from app.analysis.display import to_display
     return to_display(score, bias, conf,
@@ -151,13 +151,13 @@ def render_block(block: dict, label: str, accent: str,
         return
 
     disp = display_of(block)
-    label_txt = disp.get("label", "NO_BIAS")
+    label_txt = disp.get("label", "NEUTRAL")
     pct = disp.get("pct", 50)
     bull_pct = disp.get("bull_pct", 50)
     bear_pct = disp.get("bear_pct", 50)
     confidence = float(block.get("confidence", 0) or 0)
     conf_label = block.get("confidence_label", "LOW")
-    bias = block.get("bias", "NO_BIAS")
+    bias = block.get("bias", "NEUTRAL")
     stale = bool(block.get("stale"))
     event_risk = bool(block.get("event_risk"))
     event_risk_note = block.get("event_risk_note") or ""
@@ -264,7 +264,7 @@ def render_equity_card(equity: dict | None) -> None:
     symbol = equity.get("symbol", "")
     region = equity.get("region", "")
     disp = display_of(equity)
-    label_txt = disp.get("label", "NO_BIAS")
+    label_txt = disp.get("label", "NEUTRAL")
     pct = disp.get("pct", 50)
     bull_pct = disp.get("bull_pct", 50)
     bear_pct = disp.get("bear_pct", 50)
@@ -295,7 +295,7 @@ def render_equity_card(equity: dict | None) -> None:
             )
             if no_data:
                 st.markdown(
-                    "<span style='color:#8b98a9'>no regional news &mdash; carried forward</span>",
+                    "<span style='color:#8b98a9'>no regional news &mdash; neutral</span>",
                     unsafe_allow_html=True,
                 )
             if stale:
@@ -375,7 +375,7 @@ def session_heatmap(assets: list[dict]) -> None:
         for i, s in enumerate(sessions):
             block = a.get(s) or {}
             disp = display_of(block)
-            label_txt = disp.get("label", "NO_BIAS")
+            label_txt = disp.get("label", "NEUTRAL")
             pct = disp.get("pct", 50)
             score = float(block.get("score", 0) or 0)
             stale = bool(block.get("stale"))

@@ -77,8 +77,8 @@ def test_empty_region_returns_neutral_card():
     assert card.title == "ASIA EQUITY"
     assert card.score == 0.0
     # NO_BIAS: an empty region with no history returns NO_BIAS (rendered NEUTRAL 50/50)
-    assert card.bias == "NO_BIAS"
-    assert card.stale is True
+    assert card.bias == "NEUTRAL"
+    assert card.stale is False
 
 
 def test_empty_signal_list_returns_neutral_not_error():

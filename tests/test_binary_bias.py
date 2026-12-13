@@ -60,61 +60,54 @@ def test_negative_score_is_bearish():
     assert r.stale is False
 
 
-def test_tiny_score_ties_break_to_newest_high_weight_signal():
-    """Inside +/- EPS the sign is not trusted: the heaviest, newest
-    directional signal picks the side - even against the score's sign."""
+def test_tiny_score_ties_return_neutral_no_tie_break():
+    """Inside +/- EPS conflicting evidence withholds direction as NEUTRAL (no tie-break)."""
     bear = make(direction=Direction.BEARISH, strength=ImpactStrength.VERY_HIGH,
                 weight=1.0, minutes_ago=2, title="fresh bear",
                 cluster_id="bear")
-    # Three bulls with HIGH strength at same age - their aggregate with
-    # 1.20x burst bonus slightly exceeds the single VERY_HIGH bear,
-    # keeping raw score inside EPS. The bear is heaviest single signal
-    # (VERY_HIGH=1.0 vs HIGH=0.72).
     bulls = [make(direction=Direction.BULLISH, strength=ImpactStrength.HIGH,
                   weight=0.45, minutes_ago=2, title=f"old bull {i}",
                   cluster_id=f"b{i}") for i in range(3)]
     r = compute([bear] + bulls, Asset.GOLD, now=NOW)
-    assert 0.0 < r.raw_score < EPS, "tiny raw score (naive sign = BULLISH)"
-    assert r.bias is Bias.BEARISH, "tie-break follows the heaviest, newest"
-    assert r.score == r.raw_score, "payload shows the raw score, not a forced lean"
+    assert 0.0 < r.raw_score < EPS, "tiny raw score preserved in raw_score for audit"
+    assert r.bias is Bias.NEUTRAL, "Step 3: +/- EPS conflict withholds as NEUTRAL"
+    assert r.score == 0.0, "Step 3: NEUTRAL publishes score=0.0"
     assert r.stale is False
 
 
-def test_no_signals_carries_last_bias_forward_and_is_stale():
-    """No news in the window: the last published verdict is reused (stale)."""
+def test_no_signals_returns_neutral_and_does_not_carry_forward():
+    """No news in the window: explicit NEUTRAL / NO SIGNAL, never carried forward."""
     remember_bias(Asset.GOLD.value, Bias.BEARISH)
     r = compute([], Asset.GOLD, now=NOW)
-    assert r.stale is True
-    assert r.bias is Bias.BEARISH, "the carried-forward side must be named"
+    assert r.stale is False
+    assert r.bias is Bias.NEUTRAL, "empty window must return NEUTRAL without carry-forward"
     assert r.score == 0.0
     assert r.confidence == 0.0
     assert r.contributing_articles == 0
 
 
-def test_no_code_path_returns_neutral_or_no_bias():
-    """Every branch of compute() must name a side: BULLISH or BEARISH only."""
+def test_three_state_code_paths_separate_directional_from_neutral():
+    """Clear directional tilts return BULLISH/BEARISH; empty/directionless/balanced return NEUTRAL."""
     scenarios = {
-        "positive": [make(direction=Direction.BULLISH, cluster_id="p")],
-        "negative": [make(direction=Direction.BEARISH, cluster_id="n")],
-        "no signals": [],
-        "all directionless": [make(direction=Direction.NEUTRAL, title="n1",
-                                   cluster_id="d1"),
-                              make(direction=Direction.MIXED, title="m1",
-                                   cluster_id="d2")],
-        "balanced conflict": [make(direction=Direction.BULLISH, title="up",
-                                   cluster_id="a"),
-                              make(direction=Direction.BEARISH, title="down",
-                                   cluster_id="b")],
-        "tiny tie": [make(direction=Direction.BULLISH, weight=0.4,
-                          minutes_ago=1, cluster_id="t1"),
-                     make(direction=Direction.BEARISH, weight=0.4,
-                          minutes_ago=1, cluster_id="t2")],
+        "positive": ([make(direction=Direction.BULLISH, cluster_id="p")], "BULLISH"),
+        "negative": ([make(direction=Direction.BEARISH, cluster_id="n")], "BEARISH"),
+        "no signals": ([], "NEUTRAL"),
+        "all directionless": ([make(direction=Direction.NEUTRAL, title="n1",
+                                    cluster_id="d1"),
+                               make(direction=Direction.MIXED, title="m1",
+                                    cluster_id="d2")], "NEUTRAL"),
+        "balanced conflict": ([make(direction=Direction.BULLISH, title="up",
+                                    cluster_id="a"),
+                               make(direction=Direction.BEARISH, title="down",
+                                    cluster_id="b")], "NEUTRAL"),
+        "tiny tie": ([make(direction=Direction.BULLISH, weight=0.4,
+                           minutes_ago=1, cluster_id="t1"),
+                      make(direction=Direction.BEARISH, weight=0.4,
+                           minutes_ago=1, cluster_id="t2")], "NEUTRAL"),
     }
-    for name, signals in scenarios.items():
+    for name, (signals, expected) in scenarios.items():
         r = compute(signals, Asset.GOLD, now=NOW)
-        assert r.bias.value in ("BULLISH", "BEARISH"), f"{name}: {r.bias.value}"
-        assert r.bias is not Bias.NO_BIAS, name
-        assert r.bias.value != "NEUTRAL", name
+        assert r.bias.value == expected, f"{name}: {r.bias.value} != {expected}"
 
 
 def test_equity_tie_break_payload_score_matches_label():
@@ -155,13 +148,11 @@ def test_equity_tie_break_payload_score_matches_label():
     payload = to_payload(card)
 
     assert card.raw_score > 0.0, "the raw score must lean bullish"
-    assert payload["bias"] == "BEARISH"
-    assert payload["score"] > 0.0, "the payload score follows the raw (honest lean)"
-
-    # The same arithmetic disp() uses: bull = rnd(50 + score / 2).
-    bull = int(round(50 + payload["score"] / 2.0))
-    bear = 100 - bull
-    assert bull >= 50, f"bullish must hold at least half, got {bull}/{bear}"
+    assert abs(card.raw_score) < EPS
+    assert payload["bias"] == "NEUTRAL", "Step 3: +/- EPS equity conflict returns NEUTRAL"
+    assert payload["score"] == 0.0
+    assert payload["display"]["label"] == "NEUTRAL"
+    assert payload["display"]["bull_pct"] == 50
 
 
 def test_matching_side_holds_half_across_scores():
@@ -203,31 +194,22 @@ def test_sub_floor_evidence_publishes_the_lean_not_zero():
                  minutes_ago=20, title="stale bear", cluster_id="t")]
     r = compute(thin, Asset.GOLD, now=NOW)
 
-    assert r.bias is Bias.BEARISH, "the stronger side still names the label"
+    assert r.bias is Bias.NEUTRAL, "Step 3: sub-floor evidence returns NEUTRAL"
     assert r.raw_score == -100.0, "the unscaled ratio survives for audit"
-    assert r.score < 0.0, "the lean must be published, not zeroed"
-    assert abs(r.score) < 10.0, "but thin evidence reads thin"
-    assert r.confidence <= TIEBREAK_MAX_CONFIDENCE
+    assert r.score == 0.0
+    assert r.confidence == 0.0
     assert r.confidence_label == "LOW"
-    assert "Weak evidence" in r.note
+    assert r.stale is False
 
-    # The dashboard math the card actually runs: the split must move.
-    bull = int(round(50 + r.score / 2.0))
-    assert bull < 50, f"score {r.score} must pull the bar bearish"
-
-    # Nearer the floor the same one-sided lean reads proportionally stronger,
-    # continuous with the full path, which is only taken AT the floor.
     near = [make(direction=Direction.BULLISH, strength=ImpactStrength.MEDIUM,
                  importance=EconomicImportance.MEDIUM, weight=0.9,
                  minutes_ago=10, title="fresh bull", cluster_id="n")]
     r2 = compute(near, Asset.GOLD, now=NOW)
-    assert r2.bias is Bias.BULLISH
-    assert r2.score > abs(r.score), "more evidence under the floor leans harder"
-    bull2 = int(round(50 + r2.score / 2.0))
-    assert bull2 > 50, f"score {r2.score} must pull the bar bullish"
+    assert r2.bias is Bias.NEUTRAL
+    assert r2.score == 0.0
 
     # No lean at all is still an honest, exact 50/50: directionless-only
-    # evidence must publish exactly 0.0, with the label carried as before.
+    # evidence must publish 0.0 and Bias.NEUTRAL.
     flat = [make(direction=Direction.NEUTRAL, title="n1", cluster_id="d1"),
             make(direction=Direction.MIXED, title="m1", cluster_id="d2")]
     r3 = compute(flat, Asset.GOLD, now=NOW)
@@ -235,4 +217,4 @@ def test_sub_floor_evidence_publishes_the_lean_not_zero():
     assert r3.raw_score == 0.0
     assert r3.confidence == 0.0
     assert r3.confidence_label == "LOW"
-    assert r3.bias in (Bias.BULLISH, Bias.BEARISH)
+    assert r3.bias is Bias.NEUTRAL

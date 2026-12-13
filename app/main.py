@@ -22,7 +22,7 @@ from sqlalchemy import func, select
 
 from app.analysis import fj_sessions, llm_client
 from app.analysis.display import to_display
-from app.analysis.sentiment_engine import DEFAULT_BIAS, EPS
+from app.analysis.sentiment_engine import EPS
 from app.config import settings
 from app.database import init_db, session_scope
 from app.ingestion.base import parse_source_config
@@ -302,18 +302,17 @@ def _block(session, asset: str, scope: str,
     snap = _latest_snapshot(session, asset, scope, sess=sess,
                             timeframe=timeframe)
     if snap is None:
-        # Nothing computed yet. No signals = NO_BIAS verdict, passed through
-        # to to_display() which will render NEUTRAL with a 50/50 split.
+        # Nothing computed yet -> explicit NEUTRAL / NO SIGNAL state.
         return {
             "asset": asset, "scope": scope,
-            "score": 0.0, "confidence": 0.0, "bias": "NO_BIAS",
-            "display": to_display(0.0, "NO_BIAS", 0.0),
+            "score": 0.0, "confidence": 0.0, "bias": "NEUTRAL",
+            "display": to_display(0.0, "NEUTRAL", 0.0),
             # No snapshots at all, so there is no stance to date.
             "bias_since_utc": None,
             "mode": "heuristic", "delta_60m": 0.0,
             "event_risk": False, "event_risk_note": "",
             "drivers": [], "bull_drivers": [], "bear_drivers": [], "conflict": None,
-            "stale": True,
+            "stale": False,
             "confidence_label": "LOW",
             "note": "No sentiment computed yet for this scope.",
             "contributing_articles": 0, "contributing_clusters": 0,
@@ -352,14 +351,15 @@ def _block(session, asset: str, scope: str,
             "sentiment_snapshot %s/%s has no raw_score (legacy row); "
             "displaying the published score instead", asset, scope)
         _display_raw = snap.score
-    _tie_break = abs(float(_display_raw)) < EPS
+    _bias_norm = "NEUTRAL" if str(snap.bias).upper() in ("NEUTRAL", "NO_BIAS") else snap.bias
+    _tie_break = (_bias_norm == "NEUTRAL") or abs(float(_display_raw)) < EPS
     return {
         "asset": asset, "scope": scope,
         # score / confidence / bias are the ENGINE's answers and stay exactly
         # as they are: the decision log, hit-rate tooling and any other
         # consumer read these fields. "display" is added alongside them for the
         # dashboard's own use and is never written back.
-        "score": snap.score,
+        "score": 0.0 if _bias_norm == "NEUTRAL" else snap.score,
         "raw_score": _display_raw,
         # TASK 2: the aggregate totals behind this verdict, so a consumer can
         # compute r = min(bull,bear)/max(bull,bear) and see how split the
@@ -367,17 +367,18 @@ def _block(session, asset: str, scope: str,
         # None as "not captured", not as zero.
         "bull": snap.bull,
         "bear": snap.bear,
-        "damped_score": snap.damped_score,
+        "damped_score": 0.0 if _bias_norm == "NEUTRAL" else snap.damped_score,
         "confidence": snap.confidence,
-        "bias": snap.bias,
-        "display": to_display(_display_score, snap.bias, snap.confidence,
-                               tie_break=_tie_break,
-                               contradiction_detected=bool(
-                                   getattr(snap, "contradiction_detected",
-                                           False)),
-                               burst_total=int(
-                                   getattr(snap, "burst_bull", 0) or 0)
-                               + int(getattr(snap, "burst_bear", 0) or 0)),
+        "bias": _bias_norm,
+        "display": to_display(0.0 if _bias_norm == "NEUTRAL" else _display_score,
+                              _bias_norm, snap.confidence,
+                              tie_break=_tie_break,
+                              contradiction_detected=bool(
+                                  getattr(snap, "contradiction_detected",
+                                          False)),
+                              burst_total=int(
+                                  getattr(snap, "burst_bull", 0) or 0)
+                              + int(getattr(snap, "burst_bear", 0) or 0)),
         # When this dominant side began, from snapshot history. The card uses it
         # to show "since ..." on a fresh page load, before the browser has
         # witnessed a flip of its own.
@@ -520,14 +521,27 @@ def compute_convergence(session) -> dict:
             scores[asset.value] = 0.0
 
     directions = [b for b in biases.values() if b is not None]
-    bull_count = sum(1 for b in directions if b is not None
-                     and getattr(b, "value", b) == "BULLISH")
-    bear_count = len(directions) - bull_count
+    bull_count = sum(1 for b in directions if getattr(b, "value", b) == "BULLISH")
+    bear_count = sum(1 for b in directions if getattr(b, "value", b) == "BEARISH")
+    neutral_count = sum(
+        1 for b in directions if getattr(b, "value", b) in ("NEUTRAL", "NO_BIAS")
+    )
 
-    if len(directions) == 0:
+    if len(directions) == 0 or (bull_count == 0 and bear_count == 0):
         return {"alignment": "NO_CONSENSUS",
-                "note": "No bias computed for any core asset.",
-                "assets": {}}
+                "note": (
+                    "All core assets neutral — no directional consensus."
+                    if neutral_count > 0 else "No bias computed for any core asset."
+                ),
+                "bull_count": 0,
+                "bear_count": 0,
+                "assets": {
+                    asset.value: {
+                        "bias": biases.get(asset.value),
+                        "score": scores.get(asset.value, 0.0),
+                    }
+                    for asset in (Asset.GOLD, Asset.SILVER, Asset.BITCOIN)
+                } if neutral_count > 0 else {}}
 
     if bull_count == len(directions):
         alignment = "UNIFIED_BULLISH"

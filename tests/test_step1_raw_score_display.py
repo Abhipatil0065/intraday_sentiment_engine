@@ -147,10 +147,12 @@ def test_weak_evidence_branch_shows_the_unscaled_lean():
         "the weak-evidence branch must publish a scaled score, otherwise this "
         "test is not exercising the difference")
 
-    from_raw = to_display(result.raw_score, result.bias)
+    assert result.bias is se.Bias.NEUTRAL
+    assert result.score == 0.0
+    from_raw = to_display(result.raw_score, "BULLISH")
     from_score = to_display(result.score, result.bias)
     assert from_raw["bull_pct"] > from_score["bull_pct"], (
-        "the raw projection must not understate the lean")
+        "the raw projection shows the unscaled lean while NEUTRAL score renders 50/50")
     assert from_raw["bull_pct"] == 100, (
         "one unanimous signal renders a full-strength split from raw_score")
 

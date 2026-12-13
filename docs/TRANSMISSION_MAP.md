@@ -1,6 +1,6 @@
 # Transmission map reference
 
-_Generated 2026-12-13 11:29 UTC by `tools/generate_transmission_docs.py`. Do not edit by hand._
+_Generated 2026-12-13 14:46 UTC by `tools/generate_transmission_docs.py`. Do not edit by hand._
 
 ## How to read this
 
@@ -28,7 +28,7 @@ An **absent** asset key is NOT the same as `[0, x]`: absent coerces to `NEUTRAL 
 | 9 | `RISING_YIELDS` | any of: `yields rise`, `yields rose`, `yields climbed`, `yields climb`, `yields higher`, `yields surged`<br>…+2 more | ▼ bearish `1.1` | ▼ bearish `0.95` | ▼ bearish `0.9` | ▼ bearish `0.85` |
 | 10 | `FALLING_YIELDS` | any of: `yields fall`, `yields fell`, `yields eased`, `yields decline`, `lower yields`, `falling yields` | ▲ bullish `0.95` | ▲ bullish `0.85` | ▲ bullish `0.8` | ▲ bullish `0.8` |
 | 11 | `GEOPOLITICAL_DEESCALATION` | any of: `ceasefire`, `cease-fire`, `peace talks`, `peace deal`, `peace agreement`, `de-escalation`<br>…+5 more | ▼ bearish `0.8` | ▼ bearish `0.55` | ▲ bullish `0.25` | ▲ bullish `0.3` |
-| 12 | `GEOPOLITICAL_RISK` | any of: `missile`, `invasion`, `war`, `conflict`, `escalation`, `border clash`<br>…+20 more | ▲ bullish `1.2` | ▲ bullish `0.8` | ▼ bearish `0.35` | ▼ bearish `0.3` |
+| 12 | `GEOPOLITICAL_RISK` | any of: `missile`, `invasion`, `war`, `conflict`, `escalation`, `border clash`<br>…+30 more | ▲ bullish `1.2` | ▲ bullish `0.8` | ▼ bearish `0.35` | ▼ bearish `0.3` |
 | 13 | `STRONG_USD` | any of: `dollar surges`, `dollar rallies`, `dollar index rose`, `dollar strengthens`, `dollar climbed`, `stronger dollar`<br>…+2 more | ▼ bearish `0.95` | ▼ bearish `0.9` | ▼ bearish `0.8` | ▼ bearish `0.55` |
 | 14 | `WEAK_USD` | any of: `dollar weakens`, `dollar falls`, `dollar slides`, `weaker dollar`, `dollar declines`, `dxy falls` | ▲ bullish `0.85` | ▲ bullish `0.8` | ▲ bullish `0.7` | ▲ bullish `0.5` |
 | 15 | `HOT_INFLATION` | any of: `hotter than expected`, `hot inflation`, `inflation accelerates`, `cpi accelerates` | ▼ bearish `1` | ▼ bearish `0.92` | ▼ bearish `0.9` | ▼ bearish `0.7` |
@@ -36,7 +36,7 @@ An **absent** asset key is NOT the same as `[0, x]`: absent coerces to `NEUTRAL 
 | 17 | `STRONG_JOBS` | any of: `strong payrolls`, `payrolls beat`, `jobs beat`, `strong employment`, `record jobs`, `hiring surge` | ▼ bearish `0.9` | ▼ bearish `0.85` | ▼ bearish `0.88` | ▲ bullish `0.85` |
 | 18 | `WEAK_JOBS` | any of: `weak payrolls`, `payrolls miss`, `jobs report misses`, `unemployment rises`, `jobless claims surge`, `layoffs announced` | ▲ bullish `0.85` | ▲ bullish `0.8` | ▲ bullish `0.82` | ▼ bearish `0.8` |
 | 19 | `BANKING_STRESS` | any of: `banking crisis`, `bank fails`, `bank collapse`, `default`, `insolvency`, `credit crunch`<br>…+4 more | ▲ bullish `1.15` | ▲ bullish `0.6` | ○ no side `0.9` | ▼ bearish `0.75` |
-| 20 | `CRYPTO_HACK` | any of: `exchange hacked`, `exchange hack`, `crypto hack`, `hacked`, `exploit`, `exploited`<br>…+30 more<br>**and** one of: `crypto`, `bitcoin`, `btc`, `exchange`, `defi`, `wallet`…+4 more | ○ no side `0.05` | ○ no side `0.05` | ▼ bearish `1` | ○ no side `0.05` |
+| 20 | `CRYPTO_HACK` | any of: `exchange hacked`, `exchange hack`, `crypto hack`, `hacked`, `exploit`, `exploited`<br>…+36 more<br>**and** one of: `crypto`, `bitcoin`, `btc`, `exchange`, `defi`, `wallet`…+4 more | ○ no side `0.05` | ○ no side `0.05` | ▼ bearish `1` | ○ no side `0.05` |
 | 21 | `CRYPTO_ADOPTION` | any of: `retail demand`, `institutional demand`, `institutional adoption`, `corporate adoption`, `sovereign adoption`, `spot demand`<br>…+1 more<br>**and** one of: `bitcoin`, `btc`, `crypto`, `ethereum`, `eth`, `digital asset` | ○ no side `0` | ○ no side `0` | ▲ bullish `0.85` | ○ no side `0` |
 | 22 | `BTC_ETF_FLOW` | any of: `bitcoin etf`, `spot etf`, `ibit`, `fbtc`, `btco`, `bitcoin fund`<br>…+2 more<br>**and** one of: `bitcoin`, `btc`, `crypto` | ○ no side `0.05` | ○ no side `0.1` | ▲ bullish `1.1` | ○ no side `0.15` |
 | 23 | `GOLD_ETF_FLOW_IN` | any of: `gold etf inflow`, `gold etf inflows`, `gld inflow`, `gld inflows`, `gold fund inflow`, `gold fund inflows`<br>…+2 more<br>**and** one of: `gold`, `xau`, `gld` | ▲ bullish `1.1` | ▲ bullish `0.3` | ○ no side `0.05` | ○ no side `0.1` |
@@ -49,7 +49,7 @@ An **absent** asset key is NOT the same as `[0, x]`: absent coerces to `NEUTRAL 
 | 30 | `SILVER_CHINA_DEMAND` | any of: `china pmi`, `china manufacturing pmi`, `pmi reading`, `factory output`, `factory gate`, `industrial output`<br>…+45 more | ○ no side `0.2` | ▲ bullish `1` | ○ no side `0.05` | ○ no side `0.05` |
 | 31 | `INDUSTRIAL_DEMAND` | any of: `pmi`, `manufacturing`, `factory output`, `industrial production`, `solar`, `electronics`<br>…+1 more | ○ no side `0.25` | ▲ bullish `1` | ○ no side `0.2` | ○ no side `0.05` |
 | 32 | `SILVER_INDUSTRIAL_DEMAND` | any of: `solar`, `photovoltaic`, `pv `, `solar panel`, `solar cell`, `solar farm`<br>…+47 more | ○ no side `0.1` | ▲ bullish `1` | ○ no side `0.05` | ○ no side `0.05` |
-| 33 | `COMMODITY_SUPPLY` | any of: `mine`, `mining`, `refinery`, `gold supply`, `silver supply`, `opec cuts` | ▲ bullish `0.6` | ▲ bullish `0.75` | ○ no side `0.1` | ○ no side `0.05` |
+| 33 | `COMMODITY_SUPPLY` | any of: `mine`, `mining`, `mine strike`, `mine strikes`, `miners strike`, `miners strikes`<br>…+6 more | ▲ bullish `0.6` | ▲ bullish `0.75` | ○ no side `0.1` | ○ no side `0.05` |
 | 34 | `OIL_SUPPLY_TIGHTNESS` | any of: `opec cuts`, `opec+ cuts`, `cuts output`, `output cut`, `production cut`, `supply cut`<br>…+32 more | ○ no side `0.2` | ○ no side `0.15` | ○ no side `0.1` | ▼ bearish `0.3` |
 | 35 | `OIL_SUPPLY_GLUT` | any of: `opec raises output`, `opec increases output`, `opec boost`, `opec+ raises`, `output increase`, `supply surge`<br>…+36 more | ○ no side `0.1` | ○ no side `0.1` | ○ no side `0.05` | ▲ bullish `0.2` |
 | 36 | `EARNINGS_BEAT` | any of: `earnings beat`, `profit beats`, `revenue beat`, `sales beat`, `beats estimates`, `beat estimate`<br>…+17 more<br>**and** one of: `earnings`, `profit`, `revenue`, `eps`, `quarter`, `guidance`…+1 more | ○ no side `0.05` | ○ no side `0.05` | ○ no side `0.1` | ▲ bullish `1` |

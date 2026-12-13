@@ -37,11 +37,9 @@ from app.analysis.release_surprise import (
     parse_all,
 )
 from app.analysis.sentiment_engine import (
-    DEFAULT_BIAS,
     Bias,
     WeightedSignal,
     payload_score,
-    recall_bias,
     EPS,
 )
 from app.analysis.sentiment_engine import (
@@ -79,14 +77,13 @@ class EquityCardResult:
     bull: float = 0.0
     bear: float = 0.0
     confidence: float = 0.0
-    bias: str = Bias.BULLISH.value
+    bias: str = Bias.NEUTRAL.value
     mode: str = "heuristic"
     drivers: list = field(default_factory=list)
     contributing_articles: int = 0
     signal_count: int = 0       # signals that reached this region in the window
     no_data: bool = True
-    # True when the region had no signals and the bias was carried forward
-    # from region history (or the newest article / DEFAULT_BIAS).
+    # Kept for schema backward compatibility; neutral_card never carries forward.
     stale: bool = False
     note: str = ""
     last_updated: str = ""
@@ -291,36 +288,24 @@ def region_signals(signals: Sequence[WeightedSignal],
 
 
 def neutral_card(session: SessionName, reason: str = "") -> EquityCardResult:
-    """
-    Directional fallback for an empty region - never a 50/50 card, never NO_BIAS.
-
-    The bias ALWAYS carries forward the last verdict published for THIS region
-    (stale=True). If no region history exists yet, the answer is NO_BIAS
-    (a documented withheld verdict), which to_display() renders as NEUTRAL
-    with a 50/50 split.
-    """
+    """Explicit NEUTRAL / NO SIGNAL card for a region with no current news."""
     info = EQUITY_SESSION_MAP.get(session, {})
     region = _region_of(session)
-    carried = recall_bias(_state_key(region))
-    if carried is not None and carried in (Bias.BULLISH, Bias.BEARISH):
-        bias = carried
-    else:
-        bias = Bias.NO_BIAS
     return EquityCardResult(
         region=region,
         title=str(info.get("title", region + " EQUITY")),
         symbol=str(info.get("symbol", "")),
         score=0.0,
+        raw_score=0.0,
         confidence=0.0,
-        bias=bias.value,
+        bias=Bias.NEUTRAL.value,
         mode="heuristic",
         drivers=[],
         contributing_articles=0,
         signal_count=0,
         no_data=True,
-        stale=True,
-        note=reason or ("No " + region + " equities news in the window; "
-                        "carrying forward the last published bias."),
+        stale=False,
+        note=reason or f"No {region} equities news in the window (NEUTRAL / NO SIGNAL).",
         last_updated=T.stamp(),
     )
 
@@ -455,6 +440,6 @@ def to_payload(card: EquityCardResult) -> dict:
     result["bear"] = float(card.bear)
     result["display"] = to_display(
         card.score, card.bias, card.confidence,
-        tie_break=abs(float(card.raw_score)) < EPS,
+        tie_break=(card.bias == "NEUTRAL" or abs(float(card.raw_score)) < EPS),
     )
     return result

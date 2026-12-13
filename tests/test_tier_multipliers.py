@@ -94,9 +94,9 @@ def test_rumor_is_discounted_below_confirmed():
     r_rum = compute([rumor], Asset.GOLD, now=now)
     r_con = compute([confirmed], Asset.GOLD, now=now)
 
-    # Both are BEARISH, but the rumor is discounted so its contribution is
-    # smaller in magnitude than the confirmed item's.
-    assert abs(r_rum.drivers[0].contribution) < abs(r_con.drivers[0].contribution)
+    # Both reflect the bearish signal, with rumor discounted below confirmed.
+    assert r_rum.bias is Bias.NEUTRAL  # below MIN_TOTAL_WEIGHT (0.15) alone
+    assert abs(r_rum.bear_drivers[0].contribution) < abs(r_con.bear_drivers[0].contribution)
 
 
 # --- 3. Exact-once tier multiplier: Tier 2 contributes 0.45x of Tier 1 ---
@@ -158,10 +158,11 @@ def test_equity_card_respects_tiers():
 
     # Tier 1 BULLISH signal -> BULLISH bias
     assert card1.bias == Bias.BULLISH.value
-    # Tier 3 BEARISH signal -> BEARISH bias (tier affects weight, not direction)
-    assert card3.bias == Bias.BEARISH.value
-    # Tier 1 should have higher magnitude score
-    assert abs(card1.score) >= abs(card3.score)
+    # Single unverified TIER_3 MEDIUM preview falls under MIN_TOTAL_WEIGHT (0.15):
+    # Step 3 withholds verdict as NEUTRAL (score=0.0) while keeping raw_score < 0.
+    assert card3.raw_score < 0.0
+    assert card3.bias == Bias.NEUTRAL.value
+    assert abs(card1.score) > abs(card3.score)
 
 
 # --- 5. "May" as month is not a rumor; "may" as modal is a rumor ---
@@ -237,10 +238,11 @@ def test_equity_card_tier1_beats_tier3():
 
     # Tier 1 BULLISH signal -> BULLISH bias
     assert card1.bias == Bias.BULLISH.value
-    # Tier 3 BEARISH signal -> BEARISH bias (tier affects weight, not direction)
-    assert card3.bias == Bias.BEARISH.value
-    # Tier 1 should have higher magnitude score
-    assert abs(card1.score) >= abs(card3.score)
+    # Single unverified TIER_3 MEDIUM preview falls under MIN_TOTAL_WEIGHT (0.15):
+    # Step 3 withholds verdict as NEUTRAL (score=0.0) while keeping raw_score < 0.
+    assert card3.raw_score < 0.0
+    assert card3.bias == Bias.NEUTRAL.value
+    assert abs(card1.score) > abs(card3.score)
 
 
 # --- Task 7: equity card scoring ---

@@ -253,6 +253,7 @@
                padding:7px 15px;border-radius:6px;display:inline-block}
 .mcard .verdict.BULLISH{background:rgba(46,160,67,.16)}
 .mcard .verdict.BEARISH{background:rgba(248,81,73,.16)}
+.mcard .verdict.NEUTRAL,
 .mcard .verdict.NO_BIAS{background:rgba(110,118,129,.16)}
 /* The .mstats / .mstat boxed-number grid backed the removed SCORE/CONF tiles.
    No markup references it now, so it is dropped rather than left as dead CSS. */
@@ -287,9 +288,7 @@
   .verdict.BULLISH{color:var(--bull);border-color:var(--bull)}
   .verdict.BEARISH{color:var(--bear);border-color:var(--bear)}
   .verdict.MIXED{color:var(--gold);border-color:var(--gold)}
-  .verdict.NEUTRAL{color:var(--dim)}
-  /* Item 2: NO_BIAS is a real, first-class answer. It must look deliberate,
-     not like a rendering error or an empty state. */
+  .verdict.NEUTRAL,
   .verdict.NO_BIAS{color:var(--dim);border-color:var(--dim);border-style:dashed}
   .mfoot .risk{color:var(--bear);font-weight:700;letter-spacing:.5px}
   /* STEP 8: the CONFLICTING SIGNALS chip sits in the verdict row beside the
@@ -337,6 +336,12 @@
          border-left-width:4px;border-radius:8px;padding:9px 13px;margin-bottom:8px;
          font-size:11.5px;line-height:1.45}
   .alert .ah{font-weight:700;letter-spacing:.6px;color:var(--bear);font-size:10px}
+  .alert.BULLISH{background:rgba(46,160,67,.06);border-color:rgba(46,160,67,.35)}
+  .alert.BULLISH .ah{color:var(--bull)}
+  .alert.NEUTRAL{background:rgba(110,118,129,.08);border-color:rgba(110,118,129,.35)}
+  .alert.NEUTRAL .ah{color:var(--dim)}
+  .alert.MIXED{background:rgba(210,153,34,.08);border-color:rgba(210,153,34,.35)}
+  .alert.MIXED .ah{color:var(--gold)}
   .alert .am{color:var(--dim);font-size:10px;margin-top:3px}
   .filters{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:9px;align-items:center}
   .filters button{background:var(--panel);color:var(--dim);border:1px solid var(--line);
@@ -557,34 +562,30 @@ function disp(b){
   b=b||{};
   if(b.display && typeof b.display.pct==='number') return b.display;
 /* Fallback for a payload from a server that predates the display block.
-      Same rule as display.py: a named side wins, otherwise the side over 50%
-      is named. There is no NEUTRAL label and no 50/50 chip - on an exact
-      50/50 the display resolves to BULLISH as the directional default, so a
-      card can never render a withheld verdict. */
+      Matches display.py three-state contract: BULLISH, BEARISH, or NEUTRAL. */
    var s=Math.max(-100,Math.min(100,+b.score||0));
    var bull=w(rnd(50+s/2));
    var bias=(b.bias||'');
+   if(bias==='NO_BIAS') bias='NEUTRAL';
    var label;
-   if(bias==='BULLISH'||bias==='BEARISH'){
+   if(bias==='BULLISH'||bias==='BEARISH'||bias==='NEUTRAL'){
      label=bias;
    }else if(bull>50){
      label='BULLISH';
    }else if(100-bull>50){
      label='BEARISH';
    }else{
-     label='BULLISH';
+     label='NEUTRAL';
+   }
+   if(label==='NEUTRAL'){
+     return {label:'NEUTRAL', pct:50, bull_pct:50, bear_pct:50};
    }
   return {label:label,
-          pct:label==='BULLISH'?bull:label==='BEARISH'?100-bull:50,
+          pct:label==='BULLISH'?bull:100-bull,
           bull_pct:bull, bear_pct:100-bull};
 }
 function verdictClass(label){
-   /* Reuse the CSS classes the page already defines for a verdict chip
-      (.BULLISH / .BEARISH) so the new "LABEL n%" chip is styled by exactly
-      the rules the old bias chip used. The binary bias contract means the
-      label is always one of the two directions - there is no withheld state
-      to style, so NO_BIAS is kept only as a defensive fallback. */
-   return label==='BULLISH'?'BULLISH':label==='BEARISH'?'BEARISH':'NO_BIAS';
+   return label==='BULLISH'?'BULLISH':label==='BEARISH'?'BEARISH':'NEUTRAL';
 }
 /* Thin bar showing the bull/bear split the headline percentage came from. The
    binary bias contract means the bar is never greyed: the engine names a side
@@ -837,7 +838,7 @@ function equityCard(){
     +'<span class="verdict '+verdictClass(d.label)+(weak?' weak':'')+'">'+d.label+' '+d.pct+'%</span>'
     +'</div>'
     +'<div class="msub">region '+esc(region||'n/a')
-    +(e.no_data?' &middot; no regional news &middot; carried forward':'')
+    +(e.no_data?' &middot; no regional news &middot; neutral':'')
     +(e.stale?' &middot; stale':'')
     +(e.contradiction_detected?' &middot; conflicting headlines':'')+'</div>'
     +mbar(e)
@@ -940,7 +941,7 @@ function renderAlerts(alerts){
   if(!alerts||!alerts.length){ box.innerHTML=''; return; }
   box.innerHTML='<h2>HIGH-IMPACT ALERTS <span class="n">'+alerts.length+'</span></h2>'
     +alerts.map(function(a){
-      return '<div class="alert"><div class="ah">'+esc(a.asset)+' &middot; '
+      return '<div class="alert '+esc(a.direction||'NEUTRAL')+'"><div class="ah">'+esc(a.asset)+' &middot; '
         +esc(a.direction)+' &middot; '+esc(a.severity)+' &middot; est. delta '
         +((+a.sentiment_delta>0)?'+':'')+n1(a.sentiment_delta)+' &middot; '
         +esc(a.created_at)+'</div><div class="am">'+esc(a.headline)
@@ -1401,7 +1402,7 @@ function calibCard(a){
   var cur=a.current||{};
   var asset=esc(a.symbol||'');
   var label=esc(String(a.label||asset).toUpperCase());
-  var bias=esc(cur.bias||'NO_BIAS');
+  var bias=esc(cur.bias||'NEUTRAL');
   var updated=esc(cur.last_updated||'n/a');
   return '<div class="calibcard">'
     +'<div class="ct">'+label+' <span style="color:var(--dim)">'+asset+'</span></div>'

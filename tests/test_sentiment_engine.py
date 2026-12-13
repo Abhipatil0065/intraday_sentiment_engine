@@ -79,13 +79,13 @@ def test_bias_is_one_of_three_states():
     signals = [make(direction=d) for d in
                (Direction.BULLISH, Direction.BEARISH, Direction.NEUTRAL)]
     r = compute(signals, Asset.GOLD, now=NOW)
-    assert r.bias in (Bias.BULLISH, Bias.BEARISH, Bias.NO_BIAS)
+    assert r.bias in (Bias.BULLISH, Bias.BEARISH, Bias.NEUTRAL)
 
 
-def test_no_signals_carries_forward_with_zero_confidence():
+def test_no_signals_returns_neutral_with_zero_confidence():
     r = compute([], Asset.GOLD, now=NOW)
-    assert r.bias in (Bias.BULLISH, Bias.BEARISH)
-    assert r.stale is True
+    assert r.bias is Bias.NEUTRAL
+    assert r.stale is False
     assert r.score == 0.0
     assert r.confidence == 0.0
 
@@ -95,7 +95,7 @@ def test_all_directionless_items_yield_no_confidence():
                for i in range(5)]
     r = compute(signals, Asset.GOLD, now=NOW)
     assert r.confidence == 0.0
-    assert r.bias in (Bias.BULLISH, Bias.BEARISH)
+    assert r.bias is Bias.NEUTRAL
     assert r.confidence_label == "LOW"
 def test_dominant_bullish_tilt():
     signals = [make(direction=Direction.BULLISH, title=f"b{i}",
@@ -131,13 +131,13 @@ def test_conflicting_signals_reported_not_forced():
 
 
 def test_balanced_conflict_is_low_confidence():
-    """Balanced conflict with low confidence is torn evidence: LOW confidence."""
+    """Balanced conflict with low confidence is torn evidence: NEUTRAL + LOW confidence."""
     signals = [
         make(direction=Direction.BULLISH, title="dovish signal", cluster_id="a"),
         make(direction=Direction.BEARISH, title="hawkish signal", cluster_id="b"),
     ]
     r = compute(signals, Asset.GOLD, now=NOW)
-    assert r.bias in (Bias.BULLISH, Bias.BEARISH)
+    assert r.bias is Bias.NEUTRAL
     assert r.confidence_label == "LOW"
     # Balanced conflict with low confidence is torn evidence: LOW confidence.
     assert r.confidence < 0.95

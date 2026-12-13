@@ -404,16 +404,29 @@ Return ONLY a JSON object with this exact schema:
 }
 
 "assets" rules - read carefully:
-- Include an entry ONLY for assets this item genuinely affects intraday.
-- If the item has NO material effect on gold, silver or bitcoin (e.g. a
-  routine corporate filing, a sports result, an isolated local story),
-  return an EMPTY array: "assets": []. That is a correct and expected answer.
-- Never force an entry just to fill the array. Never list an asset twice.
-- At most 3 entries, ordered by relevance descending.
+- Keep these three cases strictly separate:
+  1. IRRELEVANT or PURE PRICE/FLOW: If the item has NO genuine connection to
+     gold, silver or bitcoin (e.g. a routine corporate earnings filing, a sports
+     or box-office result, a medical deal, an isolated local story) OR only
+     reports a price move, ratio, VIX, chart pattern, options positioning,
+     liquidation, whale transfer, exchange inflow/outflow, or stablecoin
+     mint/redemption without a news catalyst, return an EMPTY array:
+     "assets": []. That is a correct and expected answer.
+  2. RELEVANT BUT NO DIRECTIONAL SIGNAL: If the item explicitly discusses
+     gold, silver or bitcoin (or directly touches their macro/policy/security
+     drivers) BUT conveys no net intraday directional catalyst (e.g. unchanged
+     policy as expected, a routine operational update, an already-patched
+     flaw, or an explicitly denied rumour that only restores status quo),
+     KEEP the relevant asset entry in "assets" with "direction": "NEUTRAL"
+     and "magnitude": 0.0. Do NOT drop a relevant neutral asset into
+     "assets": [], and do NOT force it BULLISH or BEARISH.
+  3. CONFLICTING EVIDENCE: If the item presents competing bullish and bearish
+     news drivers for an asset with no clear winner, KEEP the asset entry
+     with "direction": "MIXED".
+- Never list an asset twice. At most 3 entries, ordered by relevance descending.
 - "magnitude" is YOUR conviction for that asset (0.0-1.0), not a probability.
 - Set "priced_in": true when the market already expected this ("as expected",
   "in line with forecasts"); it reduces the weight the engine gives the item.
-- Return "assets": [] if a headline only reports a price move, ratio, VIX, chart pattern, options positioning, liquidation, whale transfer, exchange inflow/outflow, or stablecoin mint/redemption without a news catalyst; otherwise ignore price/forecast framing and score the underlying news catalyst.
 - Keep "reason" to ONE line and "transmission" under 40 words."""
 
 

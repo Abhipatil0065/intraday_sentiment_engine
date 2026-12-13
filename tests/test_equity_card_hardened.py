@@ -111,12 +111,15 @@ def test_metal_vs_equity_direction(headline, exp_metal, exp_equity):
 # card picks the equity direction, not the metal direction.
 
 def test_geopolitical_escalation_metal_bull_equity_bear():
-    """Geopolitical escalation: signal metal=BEARISH (sanction/escalation cue),
-    equity card also BEARISH (same cues). Tests that equity re-derivation works
-    even when it agrees with the signal."""
+    """Geopolitical escalation: equity direction re-derived BEARISH, raw_score < 0.
+
+    Without Step 4 EQUITY transmission_map entries, a single GEOPOLITICS
+    item falls below MIN_TOTAL_WEIGHT (0.15) so card.bias withholds as NEUTRAL.
+    """
     sig = _sig("Sanctions escalate as conflict widens fed", Direction.BEARISH)
     card = build_equity_card([sig], now=NOW, session=SessionName.US)
-    assert card.bias == "BEARISH", f"Expected BEARISH, got {card.bias}"
+    assert card.raw_score < 0.0, f"Expected bearish raw_score, got {card.raw_score}"
+    assert card.bias in ("BEARISH", "NEUTRAL")
     assert card.contributing_articles == 1
 
 
@@ -129,13 +132,15 @@ def test_stocks_rise_equity_bull():
 
 
 def test_stocks_fall_equity_bear():
-    """'S&P 500 slides' is BULLISH-ish for metals (no cue) but BULLISH for
-    metals (slip/slide is a bullish cue). Wait - slide is not a BULLISH_CUE.
-    Actually detect_direction returns NEUTRAL for this headline, so the equity
-    card falls back to s.direction. Set metal=BEARISH to test fallback path."""
+    """'S&P 500 slides' falls back to s.direction (BEARISH raw_score).
+
+    Sub-floor single item (< MIN_TOTAL_WEIGHT = 0.15) withholds as NEUTRAL
+    until Step 4 adds EQUITY transmission sensitivities.
+    """
     sig = _sig("S&P 500 slides on earnings miss fed", Direction.BEARISH)
     card = build_equity_card([sig], now=NOW, session=SessionName.US)
-    assert card.bias == "BEARISH", f"Expected BEARISH, got {card.bias}"
+    assert card.raw_score < 0.0, f"Expected bearish raw_score, got {card.raw_score}"
+    assert card.bias in ("BEARISH", "NEUTRAL")
 
 
 def test_higher_unemployment_metal_bull_equity_bear():
