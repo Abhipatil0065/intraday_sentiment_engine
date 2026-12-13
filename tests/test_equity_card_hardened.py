@@ -84,8 +84,8 @@ DETECTION_CASES = [
     # --- Earnings / risk ---
     ("Apple beats earnings estimates as revenue surges fed", "BULLISH", "BULLISH"),
     ("Fed rules out rate hike as inflation concerns ease fed", "BULLISH", "BULLISH"),
-    # --- Key divergence: "rise" is bearish for metals, bullish for equities ---
-    ("S&P 500 rises on strong earnings fed", "BEARISH", "BULLISH"),
+    # --- Earnings news cause (Step 2: bare stock price verbs removed; earnings cause drives equity BULLISH) ---
+    ("S&P 500 rises on strong earnings fed", "BULLISH", "BULLISH"),
     # --- Negation ---
     ("Fed may cut rates, says White House source fed", "NEUTRAL", "NEUTRAL"),
 ]

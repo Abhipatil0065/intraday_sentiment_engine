@@ -101,9 +101,9 @@ def test_expectation_cues_cut_weight_and_price_multiplier_stays_1_0():
     # Text-only expectation cues reduce the weight (point 6) ...
     assert tq.priced_in_multiplier("widely anticipated CPI, as expected") < 1.0
     assert tq.priced_in_multiplier("print in line with forecasts") < 1.0
-    # ... and the old price-driven multiplier is still a constant 1.0,
-    # fed by no price data of any kind.
-    assert tq.directional_multiplier("Gold plunges 2% in early trade") == 1.0
+    # Step 2 (news-only): pure price recaps produce exact 0.0 weight while
+    # macro releases stay at 1.0.
+    assert tq.directional_multiplier("Gold plunges 2% in early trade") == 0.0
     assert tq.directional_multiplier("US CPI actual 0.5 vs 0.3 forecast") == 1.0
 
 

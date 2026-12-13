@@ -182,12 +182,7 @@ def test_resolve_reports_the_dominant_event_type():
 
 # --- Task 6: per-asset driver logic tests ---
 def test_geopolitical_escalation_gold_bullish_btc_bearish():
-    """Geopolitical escalation gives GOLD bullish and BITCOIN bearish.
-    
-    NOTE: With minimum cue magnitude 0.30 and BTC driver rank 0.35 for
-    GEOPOLITICAL_RISK, the contribution is below the 0.05 MIXED threshold,
-    so BTC resolves to MIXED (sign 0). This is the current behavior.
-    """
+    """Geopolitical escalation gives GOLD bullish and BITCOIN bearish."""
     resolved = tm.resolve(
         "Missile strike widens as sanctions bite amid escalating conflict",
         NewsCategory.GEOPOLITICS,
@@ -195,9 +190,9 @@ def test_geopolitical_escalation_gold_bullish_btc_bearish():
     # Gold: safe-haven demand -> bullish
     assert resolved[Asset.GOLD].direction is Direction.BULLISH
     assert resolved[Asset.GOLD].sign == +1
-    # Bitcoin: contribution below MIXED threshold -> MIXED
-    assert resolved[Asset.BITCOIN].direction is Direction.MIXED
-    assert resolved[Asset.BITCOIN].sign == 0
+    # Bitcoin: risk-off geopolitical escalation -> bearish (measured cue_magnitude > 0.30)
+    assert resolved[Asset.BITCOIN].direction is Direction.BEARISH
+    assert resolved[Asset.BITCOIN].sign == -1
     # Silver: weaker safe-haven (part industrial) -> bullish but weaker
     assert resolved[Asset.SILVER].direction is Direction.BULLISH
     # Gold should react more strongly than silver to geopolitical risk

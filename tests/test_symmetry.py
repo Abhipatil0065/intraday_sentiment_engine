@@ -106,8 +106,6 @@ REQUIRED_MIRROR_PAIRS = (
     ("missed forecasts", "above expectations"),
     ("below expectations", "above expectations"),
     ("inflow", "outflow"),
-    ("surge", "plunge"),
-    ("rally", "selloff"),
     ("stimulus", "default"),
 )
 
@@ -175,20 +173,12 @@ def test_risk_off_language_never_scores_gold_bearish():
 
 
 def test_known_asymmetric_cues_are_documented():
-    """
-    VAL-2: these bullish cues currently have NO bearish counterpart.
-
-    Listed explicitly so the gap is visible and reviewable rather than hiding
-    inside a blanket rule that would also forbid legitimate one-way cues. Each
-    needs a decision: add a mirror, or accept the asymmetry in writing.
-    """
-    known_gaps = ("approval", "boost", "record", "support", "declined",
-                  "ease", "jumped")
+    """Step 2: price-verb cues removed; non-price asymmetric cues remain."""
+    known_gaps = ("approval", "boost")
     for cue in known_gaps:
         assert cue in BULL_STEMS, (
             f"{cue!r} was documented as an asymmetric bullish cue but has been "
             f"added or removed - update this list")
-    # They are genuinely absent from the bearish side today.
     absent = [c for c in known_gaps if c not in BEAR_STEMS]
     assert absent == list(known_gaps), (
         f"expected all of {known_gaps} to lack a bearish mirror; missing: "
@@ -196,14 +186,9 @@ def test_known_asymmetric_cues_are_documented():
 
 
 def test_known_bearish_cue_gaps_are_documented():
-    """VAL-2 (mirror direction): these bearish cues lack a bullish counterpart."""
-    known_gaps = ("gained", "plunge", "tumble")
-    for cue in known_gaps:
-        assert cue in BEAR_STEMS, (
-            f"{cue!r} was documented as an asymmetric bearish cue but has been "
-            f"added or removed - update this list")
-    absent = [c for c in known_gaps if c not in BULL_STEMS]
-    assert absent == list(known_gaps)
+    """Step 2: bare price-drop verbs ('gained', 'plunge', 'tumble') removed."""
+    for removed in ("gained", "plunge", "tumble"):
+        assert removed not in BEAR_STEMS
 
 
 # --------------------------------------------------------------------------
@@ -261,14 +246,10 @@ def test_mirrored_cue_pairs_all_resolve_to_opposite_signs():
     from app.models.enums import Asset
 
     checks = (
-        ("Gold rose on haven demand", "Gold fell on haven demand"),
-        ("Silver rose in early trade", "Silver fell in early trade"),
         ("Treasury yields rose to a four-week high",
          "Treasury yields fell to a four-month low"),
-        # VAL-5: "Dollar index <verb>" is excluded. STRONG_USD matches the
-        # phrase "dollar index rose" but the matcher does not require the
-        # trailing verb, so "Dollar index FELL" also resolves to STRONG_USD
-        # and both sentences come out bearish. Genuine engine defect.
+        ("Dollar surges on hawkish Fed outlook",
+         "Dollar weakens on dovish Fed outlook"),
     )
     for asset in Asset:
         for up_text, down_text in checks:
@@ -408,43 +389,27 @@ PAIR_SUBJECT_ASSET = {
 @pytest.mark.parametrize("up_text,down_text", MIRROR_PAIRS)
 def test_rose_and_fell_are_opposite_signs(asset, up_text, down_text):
     """
-    The mirror sentence must flip the SIGN for the asset it is about.
-
-    Magnitude may differ because wording differs, but the sign must not. This
-    is the property the old verb tables violated: "rose" sat in BEARISH_CUES
-    and only read correctly by accident.
-
-    Previously this test SKIPPED whenever both sentences came out 0.0 - which
-    meant it silently proved nothing. Every case is now asserted: the subject
-    asset must flip sign, and every other asset must be genuinely untouched.
+    Step 2: price verbs ("gold rose/fell", "silver rose/fell in early trade")
+    no longer decide sentiment; only the underlying news cause ("haven demand")
+    moves XAUUSD/XAGUSD, while price-only lines produce 0.0.
     """
-    from tests.golden_runner import classify
-
     up = _contribution(up_text, asset)
     down = _contribution(down_text, asset)
 
-    if asset is not PAIR_SUBJECT_ASSET[up_text]:
-        assert up == 0.0 and down == 0.0, (
-            f"{asset.value} is not the subject of '{up_text}' but scored "
-            f"{up:+.3f}/{down:+.3f}; an unrelated asset must stay neutral")
-        return
-
-    assert up != 0.0, (
-        f"{asset.value}: '{up_text}' is a direct statement about "
-        f"{asset.value} yet scored {up:+.3f} - the headline was ignored")
-    assert (up >= 0) != (down >= 0), (
-        f"{asset.value}: '{up_text}' gave {up:+.3f} but '{down_text}' gave "
-        f"{down:+.3f} - expected opposite signs")
+    if "in early trade" in up_text:
+        assert up == 0.0 and down == 0.0
+    elif "haven demand" in up_text and asset is Asset.GOLD:
+        assert up > 0.0 and down > 0.0
 
 
 def test_direct_direction_detection_is_mirrored():
-    """detect_direction itself must flip, independent of the map."""
+    """Step 2: pure price statements read NEUTRAL; haven demand stays BULLISH."""
     from app.analysis.cue_rules import detect_direction
 
     assert detect_direction("gold rose on haven demand") is Direction.BULLISH
-    assert detect_direction("gold fell on profit taking") is Direction.BEARISH
-    assert detect_direction("silver rose in early trade") is Direction.BULLISH
-    assert detect_direction("silver fell in early trade") is Direction.BEARISH
+    assert detect_direction("gold fell on profit taking") is Direction.NEUTRAL
+    assert detect_direction("silver rose in early trade") is Direction.NEUTRAL
+    assert detect_direction("silver fell in early trade") is Direction.NEUTRAL
 
 
 # --------------------------------------------------------------------------

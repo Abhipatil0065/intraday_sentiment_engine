@@ -142,13 +142,13 @@ def test_equity_tie_break_payload_score_matches_label():
         eq(Direction.BEARISH, ImpactStrength.VERY_HIGH, 1.0, 5, "bear",
            "Nasdaq slides as yields jump", NewsCategory.EQUITIES),
         eq(Direction.BULLISH, ImpactStrength.HIGH, 1.0, 3, "b1",
-           "Stocks rally on strong data", NewsCategory.RISK_SENTIMENT),
+           "Dow supported by upbeat risk appetite", NewsCategory.RISK_SENTIMENT),
         eq(Direction.BULLISH, ImpactStrength.HIGH, 1.0, 3, "b2",
-           "Equities surge on strong data", NewsCategory.RISK_SENTIMENT),
+           "Wall Street lifted by upbeat risk appetite", NewsCategory.RISK_SENTIMENT),
         eq(Direction.BULLISH, ImpactStrength.HIGH, 1.0, 3, "b3",
-           "Nasdaq rises on strong data", NewsCategory.RISK_SENTIMENT),
+           "Nasdaq lifted by upbeat risk appetite", NewsCategory.RISK_SENTIMENT),
         eq(Direction.BULLISH, ImpactStrength.HIGH, 1.0, 3, "b4",
-           "S&P 500 rises on strong data", NewsCategory.RISK_SENTIMENT),
+           "S&P 500 supported by upbeat risk appetite", NewsCategory.RISK_SENTIMENT),
     ]
     clear_bias_history()
     card = build_equity_card(sigs, now=NOW, session=SessionName.US)

@@ -152,11 +152,10 @@ def test_hawkish_repricing_no_overlap():
 
 
 def test_risk_on_stock_rally_no_overlap():
-    """RISK_ON and STOCK_RALLY must not share phrases."""
-    names = [e.value for e, _, _ in EVENT_SIGNALS]
-    risk_on = set(EVENT_SIGNALS[[e.value for e, _, _ in EVENT_SIGNALS].index("RISK_ON")][1])
-    stock_rally = set(EVENT_SIGNALS[[e.value for e, _, _ in EVENT_SIGNALS].index("STOCK_RALLY")][1])
-    assert risk_on & stock_rally == set(), "RISK_ON and STOCK_RALLY must not share phrases"
+    """Step 2 removes STOCK_RALLY from EVENT_SIGNALS cleanly."""
+    names = {e.value for e, _, _ in EVENT_SIGNALS}
+    assert "STOCK_RALLY" not in names
+    assert "RISK_ON" in names
 
 
 def test_rate_repricing_fires_on_repricing_language():
@@ -180,11 +179,11 @@ def test_risk_off_still_fires():
     assert "RISK_OFF" in {e.value for e in detect_event_types("safe haven demand surges", cat)}
 
 
-def test_stock_rally_still_fires():
-    """STOCK_RALLY must still fire on equity rally language."""
+def test_stock_rally_removed():
+    """STOCK_RALLY must NOT fire on equity price language (Step 2)."""
     cat = detect_category("stocks rally on strong earnings")
     ets = {e.value for e in detect_event_types("stocks rally on strong earnings", cat)}
-    assert "STOCK_RALLY" in {e.value for e in detect_event_types("stocks rally on strong earnings", cat)}
+    assert "STOCK_RALLY" not in ets
 
 
 # ---------------------------------------------------------------------------
@@ -194,7 +193,7 @@ def test_equity_keys_present():
     """All five missing EQUITY keys must be present in transmission_map.json."""
     data = json.loads((Path(__file__).resolve().parents[1] / "app" / "config" / "transmission_map.json").read_text(encoding="utf-8"))
     for event, want in [
-        ("CRYPTO_LIQUIDATION", [0, 0.05]),
+        ("CRYPTO_LIQUIDATION", [0, 0.0]),
         ("COMMODITY_SUPPLY", [0, 0.05]),
         ("OIL_SUPPLY_TIGHTNESS", [-1, 0.30]),
         ("OIL_SUPPLY_GLUT", [1, 0.20]),

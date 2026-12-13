@@ -54,12 +54,17 @@ def test_rising_yields_not_read_as_bullish():
 
 
 def test_falling_gold_is_bearish():
-    assert detect_direction("gold falls to a three-month low") is Direction.BEARISH
+    """Step 2: bare price moves without a news cause must return NEUTRAL."""
+    assert detect_direction("gold falls to a three-month low") is Direction.NEUTRAL
+    assert detect_direction("treasury yields climb on hawkish fed") is Direction.BEARISH
 
 
 def test_bitcoin_plunge_is_bearish():
-    r = heuristic_analyze("Bitcoin plunges below key support after liquidations")
-    btc = next(a for a in r.assets if a.asset is Asset.BITCOIN)
+    """Step 2: liquidations + pure price plunges do not set direction, while exchange hacks still do."""
+    r_liq = heuristic_analyze("Bitcoin plunges below key support after liquidations")
+    assert r_liq.assets == []
+    r_hack = heuristic_analyze("Crypto exchange hacked as $100M stolen")
+    btc = next(a for a in r_hack.assets if a.asset is Asset.BITCOIN)
     assert btc.direction is Direction.BEARISH
 
 
@@ -187,16 +192,18 @@ def test_category_keywords_require_whole_words(text, bad_keyword):
 def test_cues_still_match_inflections():
     """Word-boundary matching must not break ordinary verb inflections."""
     from app.analysis.cue_rules import score_cues, BULLISH_CUES, BEARISH_CUES
-    assert score_cues("bitcoin surges past resistance", BULLISH_CUES) > 0
-    assert score_cues("bitcoin plunges below support", BEARISH_CUES) > 0
+    assert score_cues("fed cuts rates further", BULLISH_CUES) > 0
+    assert score_cues("fed raises rates again", BEARISH_CUES) > 0
     assert score_cues("etf inflows accelerate", BULLISH_CUES) > 0
+    assert score_cues("etf outflows accelerate", BEARISH_CUES) > 0
 
 
 def test_repeated_cue_cannot_dominate():
     """A cue repeated many times must be capped, not multiplied without bound."""
     from app.analysis.cue_rules import score_cues, BULLISH_CUES
-    once = score_cues("gold rally", BULLISH_CUES)
-    many = score_cues("gold rally " * 20, BULLISH_CUES)
+    once = score_cues("rate cut", BULLISH_CUES)
+    many = score_cues("rate cut " * 20, BULLISH_CUES)
+    assert once > 0
     assert many <= once * 2 + 0.001
 
 

@@ -89,9 +89,9 @@ def test_price_action_mentions_no_percentage_is_not_flagged():
     assert tq.is_price_action("Fed announces a rate cut") is False
 
 
-def test_price_action_gets_near_zero_directional_weight():
-    # NEWS-ONLY bias (Task 2): price action no longer damps the weight.
-    assert tq.directional_multiplier("Gold plunges 2% in early trade") == 1.0
+def test_price_action_gets_zero_directional_weight():
+    # Step 2 (news-only): pure price recaps get exact weight 0.0.
+    assert tq.directional_multiplier("Gold plunges 2% in early trade") == 0.0
 
 
 def test_causal_news_keeps_full_directional_weight():
@@ -99,12 +99,10 @@ def test_causal_news_keeps_full_directional_weight():
 
 
 def test_priced_in_price_action_compounds_to_near_zero():
-    # NEWS-ONLY bias (Task 2): price action is constant 1.0; only the
-    # expectation language ("as expected") still damps the weight.
+    # Step 2 (news-only): pure price action is 0.0 regardless of expectation cues.
     m = (tq.directional_multiplier("Gold surges 3% as expected")
          * tq.priced_in_multiplier("as expected"))
-    assert m == tq.priced_in_multiplier("as expected")
-    assert m < 1.0
+    assert m == 0.0
 
 
 # --------------------------------------------------------------------------
@@ -144,8 +142,8 @@ def test_yield_rise_reads_bearish_for_gold():
     assert d is Direction.BEARISH
 
 
-def test_gold_falling_reads_bearish():
-    assert detect_direction("Gold fell sharply on profit taking") is Direction.BEARISH
+def test_gold_falling_reads_neutral():
+    assert detect_direction("Gold fell sharply on profit taking") is Direction.NEUTRAL
 
 
 def test_gold_rising_reads_bullish():

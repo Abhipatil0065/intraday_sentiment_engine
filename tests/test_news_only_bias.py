@@ -35,7 +35,7 @@ def test_price_action_flag_is_constant_off(monkeypatch):
 
 
 def test_price_confirmation_has_no_weight_effect():
-    assert tq.directional_multiplier("Gold plunges 2%") == 1.0
+    assert tq.directional_multiplier("Gold plunges 2%") == 0.0
     assert tq.directional_multiplier("Fed holds rates steady") == 1.0
 
 
@@ -55,7 +55,8 @@ def test_per_impact_price_confirmation_is_constant():
     out = AssetImpactOut(asset=Asset.GOLD, direction=Direction.BULLISH,
                          strength=ImpactStrength.HIGH)
     assert out.price_confirmation == "UNAVAILABLE"
-    assert heuristic_analyze("Gold plunges 2% in early trade").assets
+    assert heuristic_analyze("Gold plunges 2% in early trade").assets == []
+    assert heuristic_analyze("Fed cuts rates by 25bp").assets
 
 
 def test_verdict_identical_across_price_settings(monkeypatch):
