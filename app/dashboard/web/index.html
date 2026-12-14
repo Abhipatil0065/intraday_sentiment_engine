@@ -453,6 +453,67 @@
     .strip-cards{grid-template-columns:1fr}
     .fjgrid{grid-template-columns:1fr}
   }
+   /* ---- Signal Journal (asset signal change log + persistent review) ---- */
+   .journal{background:var(--panel);border:1px solid var(--line);border-radius:10px;
+            padding:12px 15px;margin-bottom:14px}
+   .jhead{display:flex;align-items:center;justify-content:space-between;gap:10px;
+          flex-wrap:wrap;margin-bottom:8px}
+   .jtabs{display:flex;gap:7px;flex-wrap:wrap;align-items:center}
+   .jtab{background:var(--panel2);color:var(--dim);border:1px solid var(--line);
+         border-radius:14px;padding:4px 11px;font:inherit;font-size:10.5px;
+         cursor:pointer;letter-spacing:.4px;display:inline-flex;align-items:center;gap:6px}
+   .jtab:hover{color:var(--txt);border-color:var(--dim)}
+   .jtab.on{background:var(--panel);color:var(--txt);border-color:var(--txt);font-weight:700}
+   .jtab .jc{font-size:9.5px;color:var(--dim);font-variant-numeric:tabular-nums}
+   .jtab.on .jc{color:var(--gold)}
+   .jexport{background:var(--panel2);border:1px solid var(--line);color:var(--txt);
+            border-radius:14px;padding:4px 12px;font:inherit;font-size:10.5px;
+            font-weight:600;letter-spacing:.4px;cursor:pointer;white-space:nowrap}
+   .jexport:hover{border-color:var(--gold);color:var(--gold)}
+   .jnote{font-size:10.5px;color:var(--dim);margin-bottom:10px;line-height:1.45}
+   .jlist{display:flex;flex-direction:column;gap:9px}
+   .jentry{background:var(--panel2);border:1px solid var(--line);border-radius:8px;
+           padding:10px 12px;display:flex;flex-direction:column;gap:7px}
+   .jtop{display:flex;align-items:center;gap:9px;flex-wrap:wrap;font-size:11px}
+   .jtime{color:var(--dim);font-variant-numeric:tabular-nums;font-size:10.5px}
+   .jasset{font-weight:700;color:var(--txt);letter-spacing:.5px}
+   .jarrow{color:var(--dim);font-weight:700}
+   .jmeta{color:var(--dim);font-size:10.5px}
+   .jmeta b{color:var(--txt)}
+   .jchip{font-size:9.5px;font-weight:700;letter-spacing:.5px;padding:2px 7px;
+          border-radius:5px;border:1px solid var(--line);color:var(--dim);
+          background:var(--panel);white-space:nowrap}
+   .jchip.llm{color:var(--bull);border-color:rgba(46,160,67,.45)}
+   .jchip.kw{color:var(--gold);border-color:rgba(240,180,41,.45)}
+   .jchip.closed{color:var(--bear);border-color:rgba(248,81,73,.55);
+                 background:rgba(248,81,73,.10);text-transform:uppercase}
+   .jheads{list-style:none;display:flex;flex-direction:column;gap:3px;padding-left:2px}
+   .jheads li{font-size:10.5px;color:var(--txt);padding-left:8px;
+              border-left:2px solid var(--line);line-height:1.4}
+   .jheads .jnone{color:var(--dim);font-style:italic;border-left-color:transparent;padding-left:0}
+   .jreview{display:flex;align-items:center;gap:8px;flex-wrap:wrap;
+            padding-top:6px;border-top:1px dashed var(--line)}
+   .jviewlbl{font-size:10px;color:var(--dim);letter-spacing:.5px;font-weight:700}
+   .jvbtns{display:inline-flex;gap:5px;flex-wrap:wrap}
+   .jvbtn{background:var(--panel);border:1px solid var(--line);color:var(--dim);
+          border-radius:12px;padding:3px 9px;font:inherit;font-size:10px;
+          font-weight:700;letter-spacing:.4px;cursor:pointer}
+   .jvbtn:hover{color:var(--txt);border-color:var(--dim)}
+   .jvbtn.AGREE.on{border-color:var(--bull);color:var(--bull);background:rgba(46,160,67,.12)}
+   .jvbtn.DISAGREE.on{border-color:var(--bear);color:var(--bear);background:rgba(248,81,73,.12)}
+   .jvbtn.UNSURE.on{border-color:var(--gold);color:var(--gold);background:rgba(240,180,41,.12)}
+   .jnote-input{flex:1 1 220px;min-width:160px;background:var(--panel);
+                border:1px solid var(--line);color:var(--txt);border-radius:6px;
+                padding:4px 8px;font:inherit;font-size:10.5px}
+   .jsave{background:var(--panel);border:1px solid var(--line);color:var(--txt);
+          border-radius:6px;padding:4px 10px;font:inherit;font-size:10px;
+          font-weight:700;letter-spacing:.4px;cursor:pointer}
+   .jsave:hover:not(:disabled){border-color:var(--gold);color:var(--gold)}
+   .jsave:disabled{opacity:.5;cursor:default}
+   .jstatus{font-size:10px;color:var(--dim);min-width:44px}
+   .jstatus.ok{color:var(--bull)}
+   .jstatus.bad{color:var(--bear)}
+
    footer{border-top:1px solid var(--line);color:#6e7681;font-size:10px;
           text-align:center;padding:9px 18px;margin-top:20px}
    .stale-banner{position:sticky;top:0;z-index:25;padding:8px 18px;
@@ -509,6 +570,16 @@
       <h4>RECENT LABELS</h4>
       <div id="calibLabels"></div>
     </div>
+  </div>
+
+  <h2>SIGNAL JOURNAL <span class="n" id="journalCount"></span></h2>
+  <div class="journal" id="journalSection">
+    <div class="jhead">
+      <div class="jtabs" id="journalTabs"></div>
+      <button class="jexport" id="journalExportBtn" type="button" title="Export all recorded signal transitions to CSV">Export CSV</button>
+    </div>
+    <div class="jnote">Records signal changes between Bullish, Bearish, and Neutral starting from now (newest first, latest 20 per asset). Your view and note survive restarts.</div>
+    <div id="journalBody"></div>
   </div>
 </main>
 <footer id="disclaimer">News-based intraday sentiment. Not a price prediction, not financial advice.</footer>
@@ -1323,6 +1394,7 @@ async function load(){
   }catch(e){ console.error('FETCH ERROR:', e); }
   loadFinancialJuice();
   loadCalibLabels();
+  loadJournal();
 }
 /* FinancialJuice Session Analysis is served by its own read-only endpoint so
    the main dashboard payload is left byte-for-byte unchanged. It reuses the
@@ -1352,6 +1424,42 @@ document.addEventListener('click',function(e){
   var lab=e.target.closest('[data-label]');
   if(lab){ labelBias(lab.getAttribute('data-asset'),lab.getAttribute('data-label'));
            return; }
+  var jtab=e.target.closest('[data-jasset]');
+  if(jtab){
+    JOURNAL.activeAsset=jtab.getAttribute('data-jasset')||'XAUUSD';
+    renderJournalTabs();
+    loadJournal();
+    return;
+  }
+  var jview=e.target.closest('[data-jview]');
+  if(jview){
+    var eid=+jview.getAttribute('data-jentry')||0;
+    var val=jview.getAttribute('data-jview')||'';
+    var cur=getJournalItem(eid);
+    var nextVal=(cur&&cur.my_view===val)?'':val;
+    saveJournalReview(eid, nextVal);
+    return;
+  }
+  var jsave=e.target.closest('[data-jsave]');
+  if(jsave){
+    saveJournalReview(+jsave.getAttribute('data-jsave')||0, null);
+    return;
+  }
+  var jexp=e.target.closest('#journalExportBtn');
+  if(jexp){ exportJournalCsv(); return; }
+});
+document.addEventListener('input',function(e){
+  var inp=e.target.closest('[data-jnote]');
+  if(inp){ JOURNAL.drafts[inp.getAttribute('data-jnote')]=inp.value; }
+});
+document.addEventListener('keydown',function(e){
+  if(e.key==='Enter'){
+    var inp=e.target.closest('[data-jnote]');
+    if(inp){
+      e.preventDefault();
+      saveJournalReview(+inp.getAttribute('data-jnote')||0, null);
+    }
+  }
 });
 function connect(){
   const proto=location.protocol==='https:'?'wss':'ws';
@@ -1492,7 +1600,180 @@ async function labelBias(asset,outcome){
   }
 }
 
+/* ------------------------------------------------------------------ */
+/* Signal Journal (per-asset flip log + persistent My View & Note)     */
+/* ------------------------------------------------------------------ */
+var JOURNAL={
+  assets:[
+    {key:'XAUUSD',label:'Gold'},
+    {key:'XAGUSD',label:'Silver'},
+    {key:'BTCUSD',label:'Bitcoin'},
+    {key:'EQUITY_US',label:'Equities · US'},
+    {key:'EQUITY_EUROPE',label:'Equities · Europe'},
+    {key:'EQUITY_ASIA',label:'Equities · Asia'},
+    {key:'USOIL',label:'Oil'}
+  ],
+  counts:{},
+  total:0,
+  items:[],
+  activeAsset:'XAUUSD',
+  drafts:{}
+};
+
+function getJournalItem(id){
+  for(var i=0;i<JOURNAL.items.length;i++){
+    if(+JOURNAL.items[i].id===+id) return JOURNAL.items[i];
+  }
+  return null;
+}
+
+function renderJournalTabs(){
+  var box=document.getElementById('journalTabs');
+  if(!box) return;
+  box.innerHTML=(JOURNAL.assets||[]).map(function(a){
+    var cnt=+((JOURNAL.counts&&JOURNAL.counts[a.key])||0);
+    var on=(JOURNAL.activeAsset===a.key)?' on':'';
+    return '<button type="button" class="jtab'+on+'" data-jasset="'+esc(a.key)+'">'
+      +esc(a.label)+'<span class="jc">('+cnt+')</span></button>';
+  }).join('');
+  var hdr=document.getElementById('journalCount');
+  if(hdr) hdr.textContent='('+(+JOURNAL.total||0)+' changes)';
+}
+
+function journalSourceClass(src){
+  var s=String(src||'').toLowerCase();
+  if(s==='llm') return 'llm';
+  if(s.indexOf('keyword')>=0) return 'kw';
+  return '';
+}
+
+function renderJournalBody(){
+  var box=document.getElementById('journalBody');
+  if(!box) return;
+  var ae=document.activeElement;
+  if(ae&&ae.closest&&ae.closest('#journalBody')) return;
+  if(!JOURNAL.items.length){
+    var lbl=JOURNAL.activeAsset;
+    for(var i=0;i<JOURNAL.assets.length;i++){
+      if(JOURNAL.assets[i].key===JOURNAL.activeAsset){ lbl=JOURNAL.assets[i].label; break; }
+    }
+    box.innerHTML='<div class="empty">No signal changes recorded yet for '
+      +esc(lbl)+'. Changes between Bullish, Bearish, and Neutral will appear here from now on.</div>';
+    return;
+  }
+  box.innerHTML='<div class="jlist">'+JOURNAL.items.map(function(r){
+    var id=+r.id;
+    var sc=(+r.score||0);
+    var scStr=(sc>0?'+':'')+n1(sc);
+    var noteVal=Object.prototype.hasOwnProperty.call(JOURNAL.drafts,id)
+      ? JOURNAL.drafts[id] : (r.note||'');
+    var heads=r.top_headlines||[];
+    var headsHtml=heads.length
+      ? heads.slice(0,3).map(function(h){return '<li>'+esc(h)+'</li>';}).join('')
+      : '<li class="jnone">No headlines in window.</li>';
+    var viewButtons=['AGREE','DISAGREE','UNSURE'].map(function(v){
+      var pretty=v.charAt(0)+v.slice(1).toLowerCase();
+      var on=(String(r.my_view||'').toUpperCase()===v)?' on':'';
+      return '<button type="button" class="jvbtn '+v+on+'" data-jentry="'+id+'" data-jview="'+v+'">'+pretty+'</button>';
+    }).join('');
+    var closedChip=r.market_closed
+      ? '<span class="jchip closed">market closed</span>' : '';
+    var srcCls=journalSourceClass(r.analysis_source);
+    return '<div class="jentry" data-jrow="'+id+'">'
+      +'<div class="jtop">'
+      +'<span class="jtime">'+esc(r.time_ist||'')+'</span>'
+      +'<span class="jasset">'+esc(r.asset_label||r.asset||'')+'</span>'
+      +'<span class="verdict '+verdictClass(r.old_signal)+'">'+esc(r.old_signal||'')+'</span>'
+      +'<span class="jarrow">&rarr;</span>'
+      +'<span class="verdict '+verdictClass(r.new_signal)+'">'+esc(r.new_signal||'')+'</span>'
+      +'<span class="jmeta">score <b>'+esc(scStr)+'</b></span>'
+      +'<span class="jmeta">headlines <b>'+(+r.headline_count||0)+'</b></span>'
+      +'<span class="jchip '+srcCls+'">'+esc(r.analysis_source||'keyword')+'</span>'
+      +closedChip
+      +'</div>'
+      +'<ul class="jheads">'+headsHtml+'</ul>'
+      +'<div class="jreview">'
+      +'<span class="jviewlbl">MY VIEW</span>'
+      +'<div class="jvbtns">'+viewButtons+'</div>'
+      +'<input class="jnote-input" id="jnote-'+id+'" data-jnote="'+id+'" value="'+esc(noteVal)+'" placeholder="Add note (saved across restarts)">'
+      +'<button type="button" class="jsave" data-jsave="'+id+'">Save</button>'
+      +'<span class="jstatus" id="jstatus-'+id+'"></span>'
+      +'</div>'
+      +'</div>';
+  }).join('')+'</div>';
+}
+
+async function loadJournal(){
+  try{
+    const r=await fetch('/api/signal-journal?asset='
+      +encodeURIComponent(JOURNAL.activeAsset)+'&limit=20');
+    if(!r.ok) return;
+    const d=await r.json();
+    if(Array.isArray(d.assets)&&d.assets.length) JOURNAL.assets=d.assets;
+    JOURNAL.counts=d.counts||{};
+    JOURNAL.total=+d.total||0;
+    JOURNAL.items=d.items||[];
+    renderJournalTabs();
+    renderJournalBody();
+  }catch(e){ /* keep dashboard working even if journal fetch fails */ }
+}
+
+async function saveJournalReview(entryId, myViewOverride){
+  if(!entryId) return;
+  var cur=getJournalItem(entryId)||{};
+  var noteEl=document.getElementById('jnote-'+entryId);
+  var statusEl=document.getElementById('jstatus-'+entryId);
+  var noteText=noteEl?noteEl.value:(cur.note||'');
+  var viewVal=(myViewOverride!==null && myViewOverride!==undefined)
+    ? myViewOverride : (cur.my_view||'');
+  if(statusEl){ statusEl.className='jstatus'; statusEl.textContent='Saving…'; }
+  try{
+    const r=await fetch('/api/signal-journal/'+encodeURIComponent(entryId)+'/review',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({my_view:viewVal,note:noteText})
+    });
+    const d=await r.json().catch(function(){return {};});
+    if(!r.ok){
+      if(statusEl){ statusEl.className='jstatus bad'; statusEl.textContent=d.error||('HTTP '+r.status); }
+      return;
+    }
+    if(d.item){
+      for(var i=0;i<JOURNAL.items.length;i++){
+        if(+JOURNAL.items[i].id===+entryId){ JOURNAL.items[i]=d.item; break; }
+      }
+      delete JOURNAL.drafts[entryId];
+    }
+    /* Re-render row buttons cleanly without stealing focus if user wasn't typing */
+    var ae=document.activeElement;
+    if(ae&&ae.id==='jnote-'+entryId){
+      var btns=document.querySelectorAll('[data-jentry="'+entryId+'"][data-jview]');
+      var savedView=(d.item&&d.item.my_view)||'';
+      btns.forEach(function(b){
+        if(b.getAttribute('data-jview')===savedView) b.classList.add('on');
+        else b.classList.remove('on');
+      });
+    }else{
+      renderJournalBody();
+    }
+    var st2=document.getElementById('jstatus-'+entryId);
+    if(st2){ st2.className='jstatus ok'; st2.textContent='Saved'; }
+  }catch(e){
+    if(statusEl){ statusEl.className='jstatus bad'; statusEl.textContent='Save failed'; }
+  }
+}
+
+function exportJournalCsv(){
+  var a=document.createElement('a');
+  a.href='/api/signal-journal/export.csv';
+  a.download='signal_journal.csv';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+}
+
 renderFilters();
+renderJournalTabs();
 load(); connect(); setInterval(load,30000);
 </script>
 </body>

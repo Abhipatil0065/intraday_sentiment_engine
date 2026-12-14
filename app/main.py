@@ -15,9 +15,10 @@ from pathlib import Path
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.interval import IntervalTrigger
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import Body, FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response
+from pydantic import BaseModel
 from sqlalchemy import func, select
 
 from app.analysis import fj_sessions, llm_client
@@ -1026,6 +1027,92 @@ async def calibration_label(asset: str, outcome: str,
         "bias_snapshot_id": snap_id,
         "outcome": outcome,
     }
+
+
+# ---------------------------------------------------------------------------
+# Signal Journal (append-only on signal transitions + persistent user review)
+# ---------------------------------------------------------------------------
+class SignalJournalReviewIn(BaseModel):
+    my_view: str | None = None
+    note: str | None = None
+
+
+@app.get("/api/signal-journal")
+async def signal_journal_list(asset: str | None = None, limit: int = 20):
+    """Latest ``limit`` signal change rows (newest first) and per-asset counts."""
+    from app.services.signal_journal import (
+        list_journal_entries,
+        normalize_journal_asset,
+    )
+
+    norm_asset = normalize_journal_asset(asset) if asset else None
+    if asset and norm_asset is None:
+        return JSONResponse(
+            status_code=400,
+            content={"error": f"Unknown journal asset {asset!r}"},
+        )
+    with session_scope() as session:
+        return list_journal_entries(session, asset=norm_asset, limit=limit)
+
+
+@app.post("/api/signal-journal/{entry_id}/review")
+async def signal_journal_review(
+    entry_id: int,
+    payload: SignalJournalReviewIn = Body(...),
+):
+    """Persist 'My view' (Agree/Disagree/Unsure) and note on one journal row."""
+    from app.services.signal_journal import (
+        VALID_MY_VIEWS,
+        normalize_my_view,
+        serialize_entry,
+        update_journal_review,
+    )
+
+    view_val: str | None = None
+    if payload.my_view is not None:
+        view_val = normalize_my_view(payload.my_view)
+        if view_val is None:
+            return JSONResponse(
+                status_code=400,
+                content={"error": f"my_view must be empty or one of {VALID_MY_VIEWS}"},
+            )
+    with session_scope() as session:
+        row = update_journal_review(
+            session,
+            entry_id,
+            my_view=view_val,
+            note=payload.note,
+        )
+        if row is None:
+            return JSONResponse(
+                status_code=404,
+                content={"error": f"signal journal entry {entry_id} not found"},
+            )
+        return {"status": "saved", "item": serialize_entry(row)}
+
+
+@app.get("/api/signal-journal/export.csv")
+async def signal_journal_export(asset: str | None = None):
+    """Export recorded signal journal rows as CSV, newest first."""
+    from app.services.signal_journal import (
+        export_journal_csv,
+        normalize_journal_asset,
+    )
+
+    norm_asset = normalize_journal_asset(asset) if asset else None
+    if asset and norm_asset is None:
+        return JSONResponse(
+            status_code=400,
+            content={"error": f"Unknown journal asset {asset!r}"},
+        )
+    with session_scope() as session:
+        csv_body = export_journal_csv(session, asset=norm_asset)
+    fname = f"signal_journal_{norm_asset.lower()}.csv" if norm_asset else "signal_journal.csv"
+    return Response(
+        content=csv_body,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{fname}"'},
+    )
 
 
 # ---------------------------------------------------------------------------

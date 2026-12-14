@@ -478,6 +478,54 @@ def _add_missing_dropped_article_table() -> None:
         log.warning("dropped_article table migration skipped: %s", exc)
 
 
+def _add_missing_signal_journal_tables() -> None:
+    """Create ``signal_journal_state`` and ``signal_journal`` when absent without inventing rows."""
+    from sqlalchemy import text
+
+    try:
+        with engine.begin() as conn:
+            tables = {row[0] for row in conn.execute(
+                text("SELECT name FROM sqlite_master WHERE type='table'"))}
+            if "signal_journal_state" not in tables:
+                conn.execute(text(
+                    "CREATE TABLE signal_journal_state ("
+                    "asset VARCHAR(24) NOT NULL PRIMARY KEY, "
+                    "current_signal VARCHAR(16) NOT NULL DEFAULT 'NEUTRAL', "
+                    "updated_at_utc DATETIME NOT NULL"
+                    ")"
+                ))
+            if "signal_journal" not in tables:
+                conn.execute(text(
+                    "CREATE TABLE signal_journal ("
+                    "id INTEGER NOT NULL PRIMARY KEY, "
+                    "changed_at_utc DATETIME NOT NULL, "
+                    "time_ist VARCHAR(32) NOT NULL DEFAULT '', "
+                    "asset VARCHAR(24) NOT NULL, "
+                    "old_signal VARCHAR(16) NOT NULL, "
+                    "new_signal VARCHAR(16) NOT NULL, "
+                    "score FLOAT NOT NULL DEFAULT 0.0, "
+                    "headline_count INTEGER NOT NULL DEFAULT 0, "
+                    "top_headlines JSON NOT NULL DEFAULT '[]', "
+                    "analysis_source VARCHAR(24) NOT NULL DEFAULT 'keyword', "
+                    "market_closed BOOLEAN NOT NULL DEFAULT 0, "
+                    "market_status VARCHAR(24) NOT NULL DEFAULT '', "
+                    "my_view VARCHAR(16) NOT NULL DEFAULT '', "
+                    "note TEXT NOT NULL DEFAULT '', "
+                    "review_updated_at_utc DATETIME NULL"
+                    ")"
+                ))
+                conn.execute(text(
+                    "CREATE INDEX IF NOT EXISTS ix_signal_journal_changed_at "
+                    "ON signal_journal(changed_at_utc)"
+                ))
+                conn.execute(text(
+                    "CREATE INDEX IF NOT EXISTS ix_signal_journal_asset_ts "
+                    "ON signal_journal(asset, changed_at_utc)"
+                ))
+    except Exception as exc:  # noqa: BLE001 - never block startup
+        log.warning("signal_journal table migration skipped: %s", exc)
+
+
 def init_db() -> None:
     """Create tables if they do not exist.
 
@@ -493,6 +541,7 @@ def init_db() -> None:
     _add_missing_sentiment_columns()
     _add_missing_bias_outcome_table()
     _add_missing_dropped_article_table()
+    _add_missing_signal_journal_tables()
     log.info("Database ready: %s", _redact(settings.resolved_database_url()))
 
 

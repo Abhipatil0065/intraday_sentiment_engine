@@ -404,3 +404,48 @@ class DroppedArticle(Base):
     llm_used: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, index=True)
+
+
+class SignalJournalState(Base):
+    """Last observed three-state signal per tracked asset/region.
+
+    Used solely to detect transitions between BULLISH, BEARISH, and NEUTRAL
+    without inventing past rows when the journal starts. Never read by scoring.
+    """
+
+    __tablename__ = "signal_journal_state"
+
+    asset: Mapped[str] = mapped_column(String(24), primary_key=True)
+    current_signal: Mapped[str] = mapped_column(String(16), default="NEUTRAL")
+    updated_at_utc: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class SignalJournalEntry(Base):
+    """Append-only log of asset/region signal changes between BULLISH/BEARISH/NEUTRAL."""
+
+    __tablename__ = "signal_journal"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    changed_at_utc: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, index=True)
+    time_ist: Mapped[str] = mapped_column(String(32), default="")
+    asset: Mapped[str] = mapped_column(String(24), index=True)
+
+    old_signal: Mapped[str] = mapped_column(String(16))
+    new_signal: Mapped[str] = mapped_column(String(16))
+    score: Mapped[float] = mapped_column(Float, default=0.0)
+    headline_count: Mapped[int] = mapped_column(Integer, default=0)
+    top_headlines: Mapped[list] = mapped_column(JSON, default=list)
+    analysis_source: Mapped[str] = mapped_column(String(24), default="keyword")
+    market_closed: Mapped[bool] = mapped_column(Boolean, default=False)
+    market_status: Mapped[str] = mapped_column(String(24), default="")
+
+    my_view: Mapped[str] = mapped_column(String(16), default="")
+    note: Mapped[str] = mapped_column(Text, default="")
+    review_updated_at_utc: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        Index("ix_signal_journal_asset_ts", "asset", "changed_at_utc"),
+    )

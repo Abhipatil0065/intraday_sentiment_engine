@@ -1254,6 +1254,7 @@ def _recompute_sentiment(session, stats: IngestStats, *,
     # Phase 2: verdicts collected per asset, logged once after the loop so the
     # snapshot rows are written after every asset's verdict is persisted.
     verdicts: list = []
+    journal_observations: list = []
 
     for row in rows:
         if row.published_at_utc is None:
@@ -1613,6 +1614,31 @@ def _recompute_sentiment(session, stats: IngestStats, *,
             bull_drivers=current_result.bull_drivers,
             bear_drivers=current_result.bear_drivers,
         ))
+        if asset is not Asset.EQUITY:
+            from app.services.signal_journal import (
+                JournalObservation,
+                extract_top_headlines,
+                normalize_analysis_source,
+            )
+            closed_label = (
+                current_result.market_label
+                or T.market_status_label(asset, ref_now)
+            )
+            is_closed = closed_label == T.MARKET_CLOSED_LABEL
+            journal_observations.append(JournalObservation(
+                asset=asset.value,
+                signal=current_result.bias.value,
+                score=float(current_result.score),
+                headline_count=int(current_result.contributing_articles or 0),
+                top_headlines=extract_top_headlines(
+                    current_result.drivers,
+                    current_result.bull_drivers,
+                    current_result.bear_drivers,
+                ),
+                analysis_source=normalize_analysis_source(current_result.mode),
+                market_closed=is_closed,
+                market_status=closed_label if is_closed else "",
+            ))
 
     # Phase 2: append-only validation log, written AFTER every verdict is
     # already persisted. Wrapped so it can never break or slow a poll.
@@ -1629,13 +1655,61 @@ def _recompute_sentiment(session, stats: IngestStats, *,
     # No SentimentSnapshot / BiasSnapshot rows - the frontend keys flip state
     # by the region field in the payload.
     global _last_equity_card, _last_equity_signals
+    equity_region_cards = None
     try:
-        from app.analysis.equity_card import build_equity_card, to_payload
+        from app.analysis.equity_card import (
+            build_all_equity_cards,
+            build_equity_card,
+            region_signals,
+            to_payload,
+        )
         _last_equity_signals = list(signals)
         _last_equity_card = to_payload(build_equity_card(signals, now=ref_now))
+        equity_region_cards = build_all_equity_cards(signals, now=ref_now)
     except Exception as exc:  # noqa: BLE001 - equity card never breaks a poll
         log.debug("equity card build failed: %s", exc)
         _last_equity_card = None
+
+    # Signal Journal: append-only log when any tracked asset or Equity region
+    # transitions between BULLISH, BEARISH, and NEUTRAL. Never alters scoring.
+    try:
+        from app.services.signal_journal import (
+            JournalObservation,
+            extract_top_headlines,
+            normalize_analysis_source,
+            record_signal_changes,
+        )
+        if equity_region_cards:
+            for reg_sess in (SessionName.US, SessionName.EUROPE, SessionName.ASIA):
+                card = equity_region_cards.get(reg_sess.value) or {}
+                reg_sigs = sorted(
+                    region_signals(signals, reg_sess),
+                    key=lambda s: float(getattr(s, "final_weight", 0.0) or 0.0),
+                    reverse=True,
+                )
+                cnt = int(card.get("contributing_articles") or 0)
+                fallback_titles = [s.title for s in reg_sigs if s.title] if cnt > 0 else []
+                closed_label = (
+                    card.get("market_label")
+                    or T.market_status_label(Asset.EQUITY, ref_now)
+                )
+                is_closed = closed_label == T.MARKET_CLOSED_LABEL
+                journal_observations.append(JournalObservation(
+                    asset=f"EQUITY_{reg_sess.value}",
+                    signal=str(card.get("bias") or "NEUTRAL"),
+                    score=float(card.get("score") or 0.0),
+                    headline_count=cnt,
+                    top_headlines=extract_top_headlines(
+                        card.get("drivers") or (),
+                        fallback_titles=fallback_titles,
+                    ),
+                    analysis_source=normalize_analysis_source(card.get("mode")),
+                    market_closed=is_closed,
+                    market_status=closed_label if is_closed else "",
+                ))
+        record_signal_changes(session, journal_observations, now=ref_now)
+    except Exception as exc:  # noqa: BLE001 - signal journal never breaks a poll
+        log.warning("signal journal stage skipped: %s", exc)
 
     return signals, assessment
 
