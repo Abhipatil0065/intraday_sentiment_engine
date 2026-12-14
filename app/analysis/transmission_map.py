@@ -31,6 +31,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass
+from functools import lru_cache
 from enum import Enum
 from functools import lru_cache
 from pathlib import Path
@@ -1110,9 +1111,8 @@ _ACTIVE_FIGHTING_TERMS: tuple[str, ...] = (
 )
 
 
-def has_oil_geopolitical_link(lowered: str) -> bool:
-    """True when geopolitical news involves oil production, infrastructure, or shipping."""
-    text = (lowered or "").lower()
+@lru_cache(maxsize=8192)
+def _has_oil_geopolitical_link_cached(text: str) -> bool:
     if _NON_COMMERCIAL_SHIPPING_RE.search(text):
         # Military-use cargo/warship stories only link to oil when an explicit
         # energy commodity, infrastructure, or oil chokepoint term is present.
@@ -1127,6 +1127,12 @@ def has_oil_geopolitical_link(lowered: str) -> bool:
     return any(contains_plural(text, term) for term in _OIL_GEOPOLITICAL_TERMS)
 
 
+def has_oil_geopolitical_link(lowered: str) -> bool:
+    """True when geopolitical news involves oil production, infrastructure, or shipping."""
+    return _has_oil_geopolitical_link_cached((lowered or "").lower())
+
+
+@lru_cache(maxsize=8192)
 def is_major_geopolitical_escalation(text: str) -> bool:
     """True for major geopolitical escalations that warrant precious-metal reaction."""
     lowered = (text or "").lower()
@@ -1137,12 +1143,14 @@ def is_major_geopolitical_escalation(text: str) -> bool:
     return False
 
 
+@lru_cache(maxsize=8192)
 def has_geopolitical_market_link(text: str) -> bool:
     """True when a geopolitical headline explicitly connects to markets or assets."""
     lowered = (text or "").lower()
     return any(contains_plural(lowered, term) for term in _GEO_MARKET_LINK_TERMS)
 
 
+@lru_cache(maxsize=8192)
 def is_routine_battlefield_update(text: str) -> bool:
     """True for routine battlefield / war updates with no new escalation or market link."""
     lowered = (text or "").lower()
@@ -1159,6 +1167,7 @@ def is_routine_battlefield_update(text: str) -> bool:
     return True
 
 
+@lru_cache(maxsize=8192)
 def allows_precious_metal_geopolitics(text: str) -> bool:
     """Gold and Silver react only to major new escalation (or explicit safe-haven context without routine fighting)."""
     lowered = (text or "").lower()
@@ -1173,6 +1182,7 @@ def allows_precious_metal_geopolitics(text: str) -> bool:
     return False
 
 
+@lru_cache(maxsize=8192)
 def conflict_fighting_key(text: str, category: NewsCategory | None = None) -> str | None:
     """Canonical theater key so repeated reports on the same fighting count once."""
     lowered = (text or "").lower()
@@ -1209,6 +1219,7 @@ def conflict_fighting_key(text: str, category: NewsCategory | None = None) -> st
     return "CONFLICT_GENERAL"
 
 
+@lru_cache(maxsize=8192)
 def oil_tightness_allowed(lowered: str) -> bool:
     """Reject bare 'blockade' false positives (e.g. medical pathway blockade) for USOIL."""
     text = (lowered or "").lower()
@@ -1269,6 +1280,11 @@ def detect_event_types(text: str, category: NewsCategory) -> list:
     rate cut" contains the words "rate cut", and without this guard it would be
     classified as DOVISH_POLICY - reading a hawkish statement as bullish.
     """
+    return list(_detect_event_types_cached(text or "", category))
+
+
+@lru_cache(maxsize=8192)
+def _detect_event_types_cached(text: str, category: NewsCategory) -> tuple:
     from app.analysis.event_polarity import resolve_all
     from app.analysis.text_quality import (
         detect_reversed_expectations,
@@ -1382,7 +1398,7 @@ def detect_event_types(text: str, category: NewsCategory) -> list:
                 found.insert(0, EventType.OIL_SUPPLY_GLUT)
             elif not found:
                 found = [EventType.GENERAL_MACRO]
-    return found
+    return tuple(found)
 
 
 def resolve(text: str, category: NewsCategory,

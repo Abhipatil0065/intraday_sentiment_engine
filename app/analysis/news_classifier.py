@@ -48,7 +48,7 @@ MAX_BODY_CHARS = 2000
 
 # Per-article LLM wall-clock budget. One article that hangs cannot stall the
 # entire tick: after this many seconds the classifier falls back to heuristics.
-LLM_PER_ARTICLE_TIMEOUT = 30
+LLM_PER_ARTICLE_TIMEOUT = 40
 
 # Max concurrent LLM calls per tick. Keeps the event loop responsive and
 # respects provider rate limits.

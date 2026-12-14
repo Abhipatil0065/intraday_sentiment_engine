@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from functools import lru_cache
 
 from app.analysis.heuristics import (
     CATEGORY_KEYWORDS,
@@ -479,6 +480,7 @@ def _may_is_rumor(text: str) -> bool:
     return False
 
 
+@lru_cache(maxsize=8192)
 def detect_verification(text: str) -> Verification:
     """Whole-word rumor cues + cross-party disputed events; month 'May' stays CONFIRMED."""
     if not text:
@@ -495,6 +497,7 @@ def detect_verification(text: str) -> Verification:
     return Verification.CONFIRMED
 
 
+@lru_cache(maxsize=8192)
 def detect_metal_character(text: str) -> str | None:
     """Which side of silver's dual nature is driving the move (section 7)."""
     lowered = text.lower()
@@ -509,6 +512,7 @@ def detect_metal_character(text: str) -> str | None:
     return None
 
 
+@lru_cache(maxsize=8192)
 def detect_speaker_tier(text: str) -> float:
     """
     Detect central bank speaker tier from text and return weight multiplier.

@@ -1,6 +1,6 @@
 # Transmission map reference
 
-_Generated 2026-12-13 19:57 UTC by `tools/generate_transmission_docs.py`. Do not edit by hand._
+_Generated 2026-12-14 15:15 UTC by `tools/generate_transmission_docs.py`. Do not edit by hand._
 
 ## How to read this
 
@@ -18,7 +18,7 @@ An **absent** asset key is NOT the same as `[0, x]`: absent coerces to `NEUTRAL 
 | # | Event type | Detection rule | XAUUSD | XAGUSD | BTCUSD | EQUITY |
 |---|---|---|---|---|---|
 | 1 | `HAWKISH_POLICY` | any of: `hawkish`, `rate hike`, `raises rates`, `raise rates`, `higher for longer`, `tightening`<br>…+3 more | ▼ bearish `1` | ▼ bearish `0.92` | ▼ bearish `0.88` | ▼ bearish `0.85` |
-| 2 | `RECESSION_CUT` | any of: `rate cut`, `cut rates`, `cuts rates`, `dovish`, `easing`, `stimulus`<br>**and** one of: `recession`, `slump`, `slowdown`, `contraction`, `downturn` | ▲ bullish `1.1` | ○ no side `0.45` | ○ no side `0.55` | ▲ bullish `0.7` |
+| 2 | `RECESSION_CUT` | any of: `rate cut`, `rate cuts`, `cut rates`, `cuts rates`, `dovish`, `easing`<br>…+1 more<br>**and** one of: `recession`, `slump`, `slowdown`, `contraction`, `downturn` | ▲ bullish `1.1` | ○ no side `0.45` | ○ no side `0.55` | ▼ bearish `0.85` |
 | 3 | `DOVISH_POLICY` | any of: `dovish`, `rate cut`, `cuts rates`, `cut rates`, `pivot`, `easing`<br>…+1 more | ▲ bullish `1` | ▲ bullish `0.9` | ▲ bullish `0.82` | ▲ bullish `0.85` |
 | 4 | `REAL_YIELDS_RISING` | any of: `real yields rise`, `real yields rising`, `real yields climbed`, `real yields higher`, `real yields spike`, `real yields spiked`<br>…+9 more<br>**and** one of: `real`, `yield`, `tips`, `inflation protected` | ▼ bearish `1.15` | ▼ bearish `1` | ▼ bearish `0.85` | ▼ bearish `0.8` |
 | 5 | `REAL_YIELDS_FALLING` | any of: `real yields fall`, `real yields falling`, `real yields dropped`, `real yields lower`, `real yields drop`, `real yields decline`<br>…+9 more<br>**and** one of: `real`, `yield`, `tips`, `inflation protected` | ▲ bullish `1.1` | ▲ bullish `0.95` | ▲ bullish `0.8` | ▲ bullish `0.75` |
@@ -29,12 +29,12 @@ An **absent** asset key is NOT the same as `[0, x]`: absent coerces to `NEUTRAL 
 | 10 | `FALLING_YIELDS` | any of: `yields fall`, `yields fell`, `yields eased`, `yields decline`, `lower yields`, `falling yields` | ▲ bullish `0.95` | ▲ bullish `0.85` | ▲ bullish `0.8` | ▲ bullish `0.8` |
 | 11 | `GEOPOLITICAL_DEESCALATION` | any of: `ceasefire`, `cease-fire`, `peace talks`, `peace deal`, `peace agreement`, `de-escalation`<br>…+5 more | ▼ bearish `0.8` | ▼ bearish `0.55` | ▲ bullish `0.25` | ▲ bullish `0.3` |
 | 12 | `GEOPOLITICAL_RISK` | any of: `missile`, `invasion`, `war`, `conflict`, `escalation`, `border clash`<br>…+30 more | ▲ bullish `1.2` | ▲ bullish `0.8` | ▼ bearish `0.35` | ▼ bearish `0.3` |
-| 13 | `STRONG_USD` | any of: `dollar surges`, `dollar rallies`, `dollar index rose`, `dollar strengthens`, `dollar climbed`, `stronger dollar`<br>…+2 more | ▼ bearish `0.95` | ▼ bearish `0.9` | ▼ bearish `0.8` | ▼ bearish `0.55` |
-| 14 | `WEAK_USD` | any of: `dollar weakens`, `dollar falls`, `dollar slides`, `weaker dollar`, `dollar declines`, `dxy falls` | ▲ bullish `0.85` | ▲ bullish `0.8` | ▲ bullish `0.7` | ▲ bullish `0.5` |
+| 13 | `STRONG_USD` | any of: `dollar surges`, `dollar rallies`, `dollar index rose`, `dollar strengthens`, `dollar climbed`, `stronger dollar`<br>…+2 more | ▼ bearish `0.95` | ▼ bearish `0.9` | ▼ bearish `0.8` | ○ no side `0` |
+| 14 | `WEAK_USD` | any of: `dollar weakens`, `dollar falls`, `dollar slides`, `weaker dollar`, `dollar declines`, `dxy falls` | ▲ bullish `0.85` | ▲ bullish `0.8` | ▲ bullish `0.7` | ○ no side `0` |
 | 15 | `HOT_INFLATION` | any of: `hotter than expected`, `hot inflation`, `inflation accelerates`, `cpi accelerates` | ▼ bearish `1` | ▼ bearish `0.92` | ▼ bearish `0.9` | ▼ bearish `0.7` |
 | 16 | `COOL_INFLATION` | any of: `inflation cools`, `cooling inflation`, `disinflation`, `cpi eases`, `inflation slows` | ▲ bullish `0.92` | ▲ bullish `0.85` | ▲ bullish `0.82` | ▲ bullish `0.65` |
-| 17 | `STRONG_JOBS` | any of: `strong payrolls`, `payrolls beat`, `jobs beat`, `strong employment`, `record jobs`, `hiring surge` | ▼ bearish `0.9` | ▼ bearish `0.85` | ▼ bearish `0.88` | ▲ bullish `0.85` |
-| 18 | `WEAK_JOBS` | any of: `weak payrolls`, `payrolls miss`, `jobs report misses`, `unemployment rises`, `jobless claims surge`, `layoffs announced` | ▲ bullish `0.85` | ▲ bullish `0.8` | ▲ bullish `0.82` | ▼ bearish `0.8` |
+| 17 | `STRONG_JOBS` | any of: `strong payrolls`, `payrolls beat`, `jobs beat`, `strong employment`, `record jobs`, `hiring surge` | ▼ bearish `0.9` | ▼ bearish `0.85` | ▼ bearish `0.88` | ○ no side `0.65` |
+| 18 | `WEAK_JOBS` | any of: `weak payrolls`, `payrolls miss`, `jobs report misses`, `unemployment rises`, `jobless claims surge`, `layoffs announced` | ▲ bullish `0.85` | ▲ bullish `0.8` | ▲ bullish `0.82` | ○ no side `0.65` |
 | 19 | `BANKING_STRESS` | any of: `banking crisis`, `bank fails`, `bank collapse`, `default`, `insolvency`, `credit crunch`<br>…+4 more | ▲ bullish `1.15` | ▲ bullish `0.6` | ○ no side `0.9` | ▼ bearish `0.75` |
 | 20 | `CRYPTO_HACK` | any of: `exchange hacked`, `exchange hack`, `crypto hack`, `hacked`, `exploit`, `exploited`<br>…+36 more<br>**and** one of: `crypto`, `bitcoin`, `btc`, `exchange`, `defi`, `wallet`…+4 more | ○ no side `0.05` | ○ no side `0.05` | ▼ bearish `1` | ○ no side `0.05` |
 | 21 | `CRYPTO_ADOPTION` | any of: `retail demand`, `institutional demand`, `institutional adoption`, `corporate adoption`, `sovereign adoption`, `spot demand`<br>…+1 more<br>**and** one of: `bitcoin`, `btc`, `crypto`, `ethereum`, `eth`, `digital asset` | ○ no side `0` | ○ no side `0` | ▲ bullish `0.85` | ○ no side `0` |
@@ -50,12 +50,12 @@ An **absent** asset key is NOT the same as `[0, x]`: absent coerces to `NEUTRAL 
 | 31 | `INDUSTRIAL_DEMAND` | any of: `pmi`, `manufacturing`, `factory output`, `industrial production`, `solar`, `electronics`<br>…+1 more | ○ no side `0.25` | ▲ bullish `1` | ○ no side `0.2` | ○ no side `0.05` |
 | 32 | `SILVER_INDUSTRIAL_DEMAND` | any of: `solar`, `photovoltaic`, `pv `, `solar panel`, `solar cell`, `solar farm`<br>…+47 more | ○ no side `0.1` | ▲ bullish `1` | ○ no side `0.05` | ○ no side `0.05` |
 | 33 | `COMMODITY_SUPPLY` | any of: `mine`, `mining`, `mine strike`, `mine strikes`, `miners strike`, `miners strikes`<br>…+5 more | ▲ bullish `0.6` | ▲ bullish `0.75` | ○ no side `0.1` | ○ no side `0.05` |
-| 34 | `OIL_SUPPLY_TIGHTNESS` | any of: `opec cuts`, `opec+ cuts`, `cuts output`, `output cut`, `production cut`, `supply cut`<br>…+50 more | ○ no side `0.2` | ○ no side `0.15` | ○ no side `0.1` | ▼ bearish `0.3` |
-| 35 | `OIL_SUPPLY_GLUT` | any of: `opec raises output`, `opec increases output`, `opec boost`, `opec+ raises`, `output increase`, `supply surge`<br>…+62 more | ○ no side `0.1` | ○ no side `0.1` | ○ no side `0.05` | ▲ bullish `0.2` |
-| 36 | `EARNINGS_BEAT` | any of: `earnings beat`, `profit beats`, `revenue beat`, `sales beat`, `beats estimates`, `beat estimate`<br>…+17 more<br>**and** one of: `earnings`, `profit`, `revenue`, `eps`, `quarter`, `guidance`…+1 more | ○ no side `0.05` | ○ no side `0.05` | ○ no side `0.1` | ▲ bullish `1` |
-| 37 | `EARNINGS_MISS` | any of: `earnings miss`, `profit miss`, `revenue miss`, `sales miss`, `misses estimates`, `miss estimate`<br>…+20 more<br>**and** one of: `earnings`, `profit`, `revenue`, `eps`, `quarter`, `guidance`…+1 more | ○ no side `0.05` | ○ no side `0.05` | ○ no side `0.1` | ▼ bearish `1` |
-| 38 | `GUIDANCE_RAISED` | any of: `raises guidance`, `lifts guidance`, `guidance raised`, `guidance increase`, `outlook raised`, `outlook improved`<br>…+3 more | ○ no side `0.05` | ○ no side `0.05` | ○ no side `0.1` | ▲ bullish `0.95` |
-| 39 | `GUIDANCE_CUT` | any of: `cuts guidance`, `lowers guidance`, `guidance cut`, `guidance lowered`, `outlook cut`, `outlook lowered`<br>…+5 more | ○ no side `0.05` | ○ no side `0.05` | ○ no side `0.1` | ▼ bearish `0.95` |
+| 34 | `OIL_SUPPLY_TIGHTNESS` | any of: `opec cuts`, `opec+ cuts`, `cuts output`, `output cut`, `production cut`, `supply cut`<br>…+56 more | ○ no side `0.2` | ○ no side `0.15` | ○ no side `0.1` | ▼ bearish `0.3` |
+| 35 | `OIL_SUPPLY_GLUT` | any of: `opec raises output`, `opec increases output`, `opec boost`, `opec+ raises`, `output increase`, `supply surge`<br>…+62 more | ○ no side `0.1` | ○ no side `0.1` | ○ no side `0.05` | ○ no side `0` |
+| 36 | `EARNINGS_BEAT` | any of: `earnings beat`, `beats earnings`, `beat earnings`, `profit beats`, `revenue beat`, `sales beat`<br>…+25 more<br>**and** one of: `earnings`, `profit`, `revenue`, `eps`, `quarter`, `guidance`…+1 more | ○ no side `0.05` | ○ no side `0.05` | ○ no side `0.1` | ▲ bullish `1` |
+| 37 | `EARNINGS_MISS` | any of: `earnings miss`, `misses earnings`, `miss earnings`, `profit miss`, `revenue miss`, `sales miss`<br>…+28 more<br>**and** one of: `earnings`, `profit`, `revenue`, `eps`, `quarter`, `guidance`…+1 more | ○ no side `0.05` | ○ no side `0.05` | ○ no side `0.1` | ▼ bearish `1` |
+| 38 | `GUIDANCE_RAISED` | any of: `raises guidance`, `lifts guidance`, `raises full-year guidance`, `raises annual guidance`, `raises revenue guidance`, `raises full-year revenue guidance`<br>…+13 more | ○ no side `0.05` | ○ no side `0.05` | ○ no side `0.1` | ▲ bullish `0.95` |
+| 39 | `GUIDANCE_CUT` | any of: `cuts guidance`, `lowers guidance`, `cuts full-year guidance`, `cuts annual guidance`, `cuts revenue guidance`, `cuts full-year revenue guidance`<br>…+16 more | ○ no side `0.05` | ○ no side `0.05` | ○ no side `0.1` | ▼ bearish `0.95` |
 | 40 | `INDEX_FLOW` | any of: `index inflow`, `index inflows`, `index fund`, `index fund inflow`, `index rebalance`, `index weight`<br>…+9 more<br>**and** one of: `s&p`, `index`, `equity`, `equities`, `nasdaq`, `nyse`…+5 more | ○ no side `0.1` | ○ no side `0.1` | ○ no side `0.15` | ▲ bullish `0.85` |
 | 41 | `SECTOR_ROTATION` | any of: `sector rotation`, `rotation into`, `rotation out of`, `sector shift`, `risk rotation`, `rotation trade` | ○ no side `0.05` | ○ no side `0.05` | ○ no side `0.05` | ○ no side `0.3` |
 | 42 | `RATE_REPRICING` | any of: `markets price`, `markets are pricing`, `priced in a cut`, `priced in a hike`, `odds of a hike`, `odds of a cut`<br>…+7 more | ▼ bearish `0.9` | ▼ bearish `0.85` | ▼ bearish `0.8` | ▼ bearish `0.8` |
@@ -63,8 +63,8 @@ An **absent** asset key is NOT the same as `[0, x]`: absent coerces to `NEUTRAL 
 | 44 | `REGULATION_CLAMP` | any of: `ban`, `bans`, `ban on`, `banned`, `enforce`, `enforcement`<br>…+26 more | ○ no side `0.05` | ○ no side `0.05` | ▼ bearish `1.05` | ○ no side `0.05` |
 | 45 | `REGULATION_CLARITY` | any of: `approved`, `approval`, `approves`, `framework`, `frameworks`, `legal clarity`<br>…+24 more<br>**and** one of: `bitcoin`, `btc`, `crypto`, `etf`, `sec`, `cftc`…+6 more | ○ no side `0.05` | ○ no side `0.05` | ▲ bullish `1` | ○ no side `0.05` |
 | 46 | `CRYPTO_REGULATION` | any of: `crypto regulation`, `regulates crypto`, `crypto bill`, `stablecoin bill`, `stablecoin legislation`, `custody rule`<br>…+7 more<br>**and** one of: `crypto`, `bitcoin`, `btc`, `token`, `stablecoin`, `digital asset` | ○ no side `0.05` | ○ no side `0.05` | ▼ bearish `0.8` | ○ no side `0.05` |
-| 47 | `LIQUIDITY_EASING` | any of: `quantitative easing`, `quantitative easing programme`, `quantitative easing program`, `qe`, `asset purchase`, `asset purchases`<br>…+24 more | ○ no side `0.3` | ○ no side `0.25` | ▲ bullish `0.95` | ○ no side `0.5` |
-| 48 | `LIQUIDITY_TIGHTENING` | any of: `quantitative tightening`, `qt`, `balance sheet runoff`, `balance sheet shrink`, `balance sheet shrinking`, `balance sheet reduction`<br>…+26 more | ○ no side `0.3` | ○ no side `0.25` | ▼ bearish `0.95` | ○ no side `0.5` |
+| 47 | `LIQUIDITY_EASING` | any of: `quantitative easing`, `quantitative easing programme`, `quantitative easing program`, `qe`, `asset purchase`, `asset purchases`<br>…+26 more | ○ no side `0.3` | ○ no side `0.25` | ▲ bullish `0.95` | ▲ bullish `0.85` |
+| 48 | `LIQUIDITY_TIGHTENING` | any of: `quantitative tightening`, `qt`, `balance sheet runoff`, `balance sheet shrink`, `balance sheet shrinking`, `balance sheet reduction`<br>…+26 more | ○ no side `0.3` | ○ no side `0.25` | ▼ bearish `0.95` | ▼ bearish `0.85` |
 
 ## Driver ranks
 

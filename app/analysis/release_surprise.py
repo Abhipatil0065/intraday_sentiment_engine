@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from functools import lru_cache
 
 from app.analysis.calendar_risk import standardised_surprise
 from app.analysis.economic_impact import to_float
@@ -769,6 +770,12 @@ def _opposite(direction: Direction) -> Direction:
     return direction
 
 
+@lru_cache(maxsize=256)
+def _family_word_re(word: str) -> re.Pattern[str]:
+    return re.compile(rf"(?<![a-z]){re.escape(word)}(?![a-z])")
+
+
+@lru_cache(maxsize=8192)
 def indicator_family(text: str) -> str:
     """
     Which indicator family `text` names, or UNKNOWN_FAMILY.
@@ -781,7 +788,7 @@ def indicator_family(text: str) -> str:
     best: tuple[int, str] | None = None
     for family, words in _FAMILIES:
         for word in words:
-            hit = re.search(rf"(?<![a-z]){re.escape(word)}(?![a-z])", lowered)
+            hit = _family_word_re(word).search(lowered)
             if hit and (best is None or hit.start() < best[0]):
                 best = (hit.start(), family)
     return best[1] if best else UNKNOWN_FAMILY

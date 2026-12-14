@@ -20,6 +20,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel
 from sqlalchemy import func, select
+from sqlalchemy.orm import selectinload
 
 from app.analysis import fj_sessions, llm_client
 from app.analysis.display import to_display
@@ -37,6 +38,7 @@ from app.market.session_detector import (
 )
 from app.models.db_models import (
     Alert,
+    ArticleEvent,
     BiasOutcome,
     NewsArticle,
     NewsEvent,
@@ -448,13 +450,19 @@ def _news_feed(session, limit: int | None = None,
     from app.analysis.text_quality import is_disputed_event
 
     all_day_rows = session.scalars(
-        select(NewsArticle).where(predicate)
+        select(NewsArticle)
+        .where(predicate)
+        .options(selectinload(NewsArticle.event_links).selectinload(ArticleEvent.event))
     ).all()
     retracted_ids, confirmed_disputed_ids = article_retracted_or_confirmed_map(all_day_rows)
 
     q = (
         select(NewsArticle)
         .where(predicate)
+        .options(
+            selectinload(NewsArticle.impacts),
+            selectinload(NewsArticle.event_links).selectinload(ArticleEvent.event),
+        )
         # id is the tiebreaker on purpose: publishers stamp whole batches with
         # one timestamp (Investing.com alone fires dozens per minute), so
         # published_at_utc alone is not a stable sort key and offset paging
@@ -690,8 +698,10 @@ def build_payload(session) -> dict:
             except Exception as exc:  # noqa: BLE001 - dashboard never breaks
                 log.debug("equity card session refresh failed: %s", exc)
                 equity = pipeline.current_equity_card() or equity
-    from app.analysis.equity_card import build_all_equity_cards
-    equity_regions = build_all_equity_cards(pipeline.current_equity_signals(), now=T.now_utc())
+    equity_regions = pipeline.current_equity_region_cards()
+    if equity_regions is None:
+        from app.analysis.equity_card import build_all_equity_cards
+        equity_regions = build_all_equity_cards(pipeline.current_equity_signals(), now=T.now_utc())
     fb = pipeline.compute_llm_fallback_metrics(session)
     return {
         "date": T.now_market().strftime("%Y-%m-%d"),
@@ -838,14 +848,14 @@ def health():
 
 
 @app.get("/api/dashboard")
-async def dashboard():
+def dashboard():
     """Full dashboard payload consumed by both UIs."""
     with session_scope() as session:
         return build_payload(session)
 
 
 @app.get("/api/financialjuice/sessions")
-async def financialjuice_sessions():
+def financialjuice_sessions():
     """
     FinancialJuice Session Analysis - five boxes, IST-dated.
 
@@ -886,7 +896,7 @@ async def financialjuice_sessions():
 
 
 @app.get("/api/news")
-async def news(limit: int | None = None, offset: int = 0):
+def news(limit: int | None = None, offset: int = 0):
     """
     Today's news feed only, one page at a time.
 
@@ -905,7 +915,7 @@ async def news(limit: int | None = None, offset: int = 0):
 
 
 @app.get("/api/sentiment/{asset}")
-async def sentiment(asset: str):
+def sentiment(asset: str):
     """Per-asset CURRENT / PREP / WRAP sentiment."""
     key = asset.upper()
     if key not in Asset.values():
@@ -935,7 +945,7 @@ async def sentiment(asset: str):
 
 
 @app.get("/api/alerts")
-async def alerts():
+def alerts():
     """High-impact alerts raised today."""
     with session_scope() as session:
         return {"items": [
@@ -971,8 +981,8 @@ def _normalize_outcome(value: str) -> str:
 
 
 @app.get("/api/calibration/labels")
-async def calibration_labels(asset: str | None = None,
-                              limit: int = 50):
+def calibration_labels(asset: str | None = None,
+                       limit: int = 50):
     """Recent manual calibration labels, newest first."""
     with session_scope() as session:
         q = select(BiasOutcome).order_by(BiasOutcome.created_at.desc())
@@ -996,9 +1006,9 @@ async def calibration_labels(asset: str | None = None,
 
 
 @app.post("/api/calibration/labels")
-async def calibration_label(asset: str, outcome: str,
-                             bias_snapshot_id: int | None = None,
-                             note: str | None = None):
+def calibration_label(asset: str, outcome: str,
+                      bias_snapshot_id: int | None = None,
+                      note: str | None = None):
     """
     Record one manual outcome label against a bias snapshot.
 
@@ -1054,7 +1064,7 @@ class SignalJournalReviewIn(BaseModel):
 
 
 @app.get("/api/signal-journal")
-async def signal_journal_list(asset: str | None = None, limit: int = 20):
+def signal_journal_list(asset: str | None = None, limit: int = 20):
     """Latest ``limit`` signal change rows (newest first) and per-asset counts."""
     from app.services.signal_journal import (
         list_journal_entries,
@@ -1072,7 +1082,7 @@ async def signal_journal_list(asset: str | None = None, limit: int = 20):
 
 
 @app.post("/api/signal-journal/{entry_id}/review")
-async def signal_journal_review(
+def signal_journal_review(
     entry_id: int,
     payload: SignalJournalReviewIn = Body(...),
 ):
@@ -1108,7 +1118,7 @@ async def signal_journal_review(
 
 
 @app.get("/api/signal-journal/export.csv")
-async def signal_journal_export(asset: str | None = None):
+def signal_journal_export(asset: str | None = None):
     """Export recorded signal journal rows as CSV, newest first."""
     from app.services.signal_journal import (
         export_journal_csv,
@@ -1244,7 +1254,7 @@ async def trigger_run():
 
 
 @app.get("/api/console")
-async def console():
+def console():
     """Plain-text console rendering of the dashboard (section 20 layout)."""
     with session_scope() as session:
         data = build_payload(session)
@@ -1331,7 +1341,7 @@ async def websocket_endpoint(websocket: WebSocket):
 
 
 @app.get("/", response_class=HTMLResponse)
-async def index():
+def index():
     """Built-in live dashboard (no build step, no npm)."""
     page = WEB_DIR / "index.html"
     if not page.exists():

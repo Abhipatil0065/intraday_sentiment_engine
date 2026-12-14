@@ -10,19 +10,24 @@ This module owns the end-to-end control flow. The background scheduler calls
 
 from __future__ import annotations
 
+import asyncio
 import atexit
 import os
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import and_, delete, exists, func, or_, select
+from sqlalchemy.orm import selectinload
 
 from app.analysis import llm_client, release_surprise
+from app.analysis.cue_rules import detect_category, detect_importance
 from app.analysis.economic_impact import (
     CalendarSignal,
     signals_for_events,
     to_calendar_summary,
 )
+from app.analysis.cue_rules import detect_category, detect_importance
 from app.analysis.economic_impact import (
     headline as calendar_headline,
 )
@@ -99,6 +104,9 @@ _calendar_events: list = []
 CALENDAR_NEWS_DUP_FACTOR = 0.35
 # Session-aware global equity card from the most recent recompute (NOW-only).
 _last_equity_card: dict | None = None
+_last_equity_region_cards: dict[str, dict] | None = None
+_PRECOMPUTED_LLM: ContextVar[dict[str, tuple] | None] = ContextVar("_PRECOMPUTED_LLM", default=None)
+_SUPPRESSED_TODAY_GUIDS: ContextVar[set[str] | None] = ContextVar("_SUPPRESSED_TODAY_GUIDS", default=None)
 # The weighted signals that produced it, kept so the API can re-score the
 # equity card the instant a session opens without waiting for the next tick.
 # A session boundary must not cost a full poll interval (180s) of a stale
@@ -155,40 +163,61 @@ def _make_aware(dt: datetime | None) -> datetime | None:
     return dt
 
 
-def _priority_sort_articles(articles: list) -> list:
+def _safe_int_setting(name: str, default: int) -> int:
+    val = getattr(settings, name, default)
+    if isinstance(val, bool) or not isinstance(val, (int, float)):
+        return default
+    return int(val)
+
+
+def _fresh_cutoff_seconds() -> float:
+    return max(60.0, float(_safe_int_setting("llm_queue_expiry_minutes", 120)) * 60.0)
+
+
+def _is_stale_for_llm(published: datetime | None, now_utc: datetime) -> bool:
+    if published is None:
+        return False
+    return (now_utc - _make_aware(published)).total_seconds() > _fresh_cutoff_seconds()
+
+
+_PRIORITY_IMPORTANCE_RANK = {
+    EconomicImportance.VERY_HIGH: 0,
+    EconomicImportance.HIGH: 1,
+    EconomicImportance.MEDIUM: 2,
+    EconomicImportance.LOW: 3,
+}
+
+
+def _priority_sort_articles(articles: list, *, now: datetime | None = None) -> list:
     """
-    Sort a fetched batch so the highest-priority articles reach the LLM cap.
+    Sort a fetched batch so fresh high-impact articles reach the LLM cap first.
 
     Order, in priority:
-      1. source_quality  - TIER_1_OFFICIAL first, then TIER_2_MAJOR, etc.
-      2. published_at    - newest first (parsed from published_raw).
-      3. title           - stable tiebreaker so the sort is deterministic.
-
-    Why this matters: LLM_BATCH_LIMIT caps model calls per tick, and without a
-    sort the cap is hit in arrival order - a rush of Tier 4 social-media noise
-    can consume every slot and leave a Tier 1 central-bank release to heuristics.
-    Sorting first means the 15 most important articles are the ones classified
-    by the model; the remainder are still ingested and scored, just deterministically.
-
-    Note on importance: RawArticle carries no importance field - importance is a
-    CLASSIFICATION output (see cue_rules.detect_importance), so it cannot be a
-    sort input here without classifying first, which defeats the purpose of the
-    cap. Source quality is the pre-classification proxy that best predicts it:
-    official statistical releases and central-bank statements outrank wire
-    copy, which outranks aggregator chatter.
+      1. freshness      - within the LLM freshness window before stale backlog.
+      2. est_importance - VERY_HIGH / HIGH cues before MEDIUM / LOW chatter.
+      3. source_quality - TIER_1_OFFICIAL first, then TIER_2_MAJOR, etc.
+      4. published_at   - newest first (parsed from published_raw).
+      5. title          - stable tiebreaker so the sort is deterministic.
     """
+    ref_now = _make_aware(now) if now is not None else T.now_utc()
+    ref_epoch = ref_now.timestamp()
+    cutoff_sec = _fresh_cutoff_seconds()
+
     def _key(art):
+        title = getattr(art, "title", "") or ""
         quality_rank = _SOURCE_QUALITY_RANK.get(
             (getattr(art, "source_quality", "") or "").upper(), 99)
         published = getattr(art, "published_raw", None)
-        # Newest first: later timestamps sort before earlier ones, so negate the
-        # rank. Unparseable / missing timestamps sort last (rank 999) rather than
-        # being silently dropped - they are still ingested, just deprioritised.
         try:
-            ts_rank = -_parse_timestamp_rank(published)
+            pub_ts = _parse_timestamp_rank(published)
         except Exception:
-            ts_rank = 999
-        return (quality_rank, ts_rank, (getattr(art, "title", "") or "").lower())
+            pub_ts = 0.0
+        is_stale = 0 if (pub_ts > 0.0 and (ref_epoch - pub_ts) <= cutoff_sec) else 1
+        cat = detect_category(title)
+        imp = detect_importance(title, cat)
+        imp_rank = _PRIORITY_IMPORTANCE_RANK.get(imp, 2)
+        ts_rank = -pub_ts if pub_ts > 0.0 else 999.0
+        return (is_stale, imp_rank, quality_rank, ts_rank, title.lower())
 
     return sorted(articles, key=_key)
 
@@ -280,6 +309,16 @@ def seed_dedup_index_from_db(session) -> int:
     return len(titles)
 
 
+def _load_suppressed_today_guids(session) -> set[str]:
+    return {
+        g for (g,) in session.execute(
+            select(DroppedArticle.guid).where(
+                DroppedArticle.dropped_day == _current_market_day_key(),
+            )
+        ).all()
+    }
+
+
 def _guid_suppressed(session, guid: str) -> bool:
     """
     True when this guid was deleted earlier TODAY under the one-shot policy.
@@ -291,6 +330,9 @@ def _guid_suppressed(session, guid: str) -> bool:
 
     Scoped to the current trading day, so a new day re-admits the story.
     """
+    cached = _SUPPRESSED_TODAY_GUIDS.get()
+    if cached is not None:
+        return guid in cached
     found = session.scalar(
         select(DroppedArticle.dropped_day).where(
             DroppedArticle.guid == guid,
@@ -880,6 +922,14 @@ async def _ingest_article(art: RawArticle, session, stats: IngestStats,
     session.commit()
     row = session.merge(row)
     prefilter_kind = _prefilter_skip_reason(art, dedupe, is_fj) if allow_prefilter else None
+    if (
+        prefilter_kind is None
+        and allow_prefilter
+        and use_llm
+        and not is_fj
+        and _is_stale_for_llm(published, now_utc)
+    ):
+        prefilter_kind = "stale"
     effective_use_llm = bool(use_llm and prefilter_kind is None)
     if prefilter_kind is not None:
         from app.analysis.news_classifier import heuristic_analyze
@@ -888,23 +938,32 @@ async def _ingest_article(art: RawArticle, session, stats: IngestStats,
         analysis.note = (
             "Duplicate event skipped LLM; heuristic used."
             if prefilter_kind == "duplicate"
-            else "Irrelevant/pure-price item skipped LLM; heuristic used."
+            else (
+                "Stale backlog skipped LLM; heuristic used."
+                if prefilter_kind == "stale"
+                else "Irrelevant/pure-price item skipped LLM; heuristic used."
+            )
         )
         llm_ok = False
         skip_reason = "prefilter"
     elif effective_use_llm:
         if llm_slot_used is not None:
             llm_slot_used.append(True)
-        analysis, llm_ok, skip_reason = await analyze_article(art.title, art.body)
+        pre_map = _PRECOMPUTED_LLM.get()
+        pre_hit = pre_map.get(art.guid) if pre_map is not None else None
+        if pre_hit is not None:
+            analysis, llm_ok, skip_reason = pre_hit
+        else:
+            analysis, llm_ok, skip_reason = await analyze_article(art.title, art.body)
     else:
         from app.analysis.news_classifier import heuristic_analyze
 
         analysis = heuristic_analyze(art.title, art.body)
-    for asset_analysis in getattr(analysis, "assets", ()):
-        asset_analysis.market_label = T.market_status_label(asset_analysis.asset, published)
         analysis.note = "LLM batch cap reached; heuristic provisional (queued for LLM)."
         llm_ok = False
         skip_reason = "batch_cap"
+    for asset_analysis in getattr(analysis, "assets", ()):
+        asset_analysis.market_label = T.market_status_label(asset_analysis.asset, published)
 
     # --- ONE-SHOT FATE: keep in Section B, or delete and suppress ---
     # Decided BEFORE the outcome bucket is chosen, so the buckets stay
@@ -1237,7 +1296,12 @@ def _recompute_sentiment(session, stats: IngestStats, *,
     from app.analysis.sentiment_engine import _signal_weight
 
     rows = session.scalars(
-        select(NewsArticle).where(news_day_predicate(ref_now))
+        select(NewsArticle)
+        .where(news_day_predicate(ref_now))
+        .options(
+            selectinload(NewsArticle.impacts),
+            selectinload(NewsArticle.event_links).selectinload(ArticleEvent.event),
+        )
     ).all()
 
     # Overnight admission: rows the morning brief judged while the laptop was
@@ -1481,7 +1545,7 @@ def _recompute_sentiment(session, stats: IngestStats, *,
         if is_correction_or_retraction(r.title) and r.published_at_utc is not None
     ]
     signals = supersede_corrected_signals(signals, extra_retractions=extra_retractions)
-    signals = cluster_signals(signals, window_hours=0.5)
+    signals = cluster_signals(signals, window_hours=0.5, run_supersede=False)
 
     # TASK 1: persist the weight the aggregation actually summed. Writing this
     # before cluster_signals() would publish the pre-cluster weight, so the
@@ -1679,7 +1743,7 @@ def _recompute_sentiment(session, stats: IngestStats, *,
     # Session-aware global equity card: NOW-only, in-memory, never persisted.
     # No SentimentSnapshot / BiasSnapshot rows - the frontend keys flip state
     # by the region field in the payload.
-    global _last_equity_card, _last_equity_signals
+    global _last_equity_card, _last_equity_signals, _last_equity_region_cards
     equity_region_cards = None
     try:
         from app.analysis.equity_card import (
@@ -1691,9 +1755,11 @@ def _recompute_sentiment(session, stats: IngestStats, *,
         _last_equity_signals = list(signals)
         _last_equity_card = to_payload(build_equity_card(signals, now=ref_now))
         equity_region_cards = build_all_equity_cards(signals, now=ref_now)
+        _last_equity_region_cards = equity_region_cards
     except Exception as exc:  # noqa: BLE001 - equity card never breaks a poll
         log.debug("equity card build failed: %s", exc)
         _last_equity_card = None
+        _last_equity_region_cards = None
 
     # Signal Journal: append-only log when any tracked asset or Equity region
     # transitions between BULLISH, BEARISH, and NEUTRAL. Never alters scoring.
@@ -1747,6 +1813,13 @@ def current_equity_signals() -> list:
 def current_equity_card() -> dict | None:
     """Read-only view of the most recent equity card (a copied dict)."""
     return dict(_last_equity_card) if _last_equity_card else None
+
+
+def current_equity_region_cards() -> dict[str, dict] | None:
+    """Cached regional equity payloads (US/EUROPE/ASIA) from last recompute."""
+    if not _last_equity_region_cards:
+        return None
+    return {k: dict(v) for k, v in _last_equity_region_cards.items()}
 
 
 def _is_article_today_query(published: datetime | None) -> bool:
@@ -1979,6 +2052,93 @@ def _purge_unroutable_impacts(session) -> int:
         return 0
 
 
+def _prepare_tick_context_sync() -> tuple[set[str], set[str]]:
+    """Short read session: ensure dedup seeded and snapshot existing/dropped guids."""
+    with session_scope() as session:
+        seed_dedup_index_from_db(session)
+        existing = _load_existing_guids(session)
+        suppressed = _load_suppressed_today_guids(session)
+    return existing, suppressed
+
+
+def _plan_llm_candidates(
+    articles: list,
+    existing: set[str],
+    suppressed: set[str],
+    max_slots: int,
+    now_utc: datetime,
+) -> list[RawArticle]:
+    """Pick up to ``max_slots`` fresh high-impact non-duplicate articles before LLM calls."""
+    if max_slots <= 0 or not articles:
+        return []
+    shadow = _dedup.clone()
+    now_ref = T.now_utc()
+    selected: list[RawArticle] = []
+    for art in articles:
+        if len(selected) >= max_slots:
+            break
+        if art.guid in existing:
+            continue
+        is_fj = _is_fj_session_report_sync(art)
+        if not is_fj and art.guid in suppressed:
+            continue
+        published, _label = parse_timestamp(art.published_raw)
+        if published is None:
+            continue
+        if is_fj:
+            if not _fj_session_report_is_admissible(published):
+                continue
+        else:
+            if not within_rolling_window(published, now=now_ref) or not within_max_age(published, now=now_ref):
+                continue
+            if _is_stale_for_llm(published, now_utc):
+                continue
+        dedupe = shadow.match(art.title, _make_aware(published), now=now_utc)
+        if _prefilter_skip_reason(art, dedupe, is_fj) is not None:
+            continue
+        selected.append(art)
+    return selected
+
+
+def _finalize_tick_sync(
+    run_id: int | None,
+    stats: IngestStats,
+) -> tuple[datetime, dict]:
+    """Run retention, cleanup, alerts, sentiment recompute, and health cache off the event loop."""
+    with session_scope() as session:
+        stats.purged = purge_old_news(session)
+        unroutable = _purge_unroutable_impacts(session)
+        log.info("Removed %d unroutable asset_impact rows", unroutable)
+
+        from app.services.alerts import evaluate_and_emit
+        evaluate_and_emit(session, stats)
+
+        _recompute_sentiment(session, stats)
+
+        if run_id is not None:
+            run_row = session.get(PipelineRun, run_id)
+            if run_row is not None:
+                run_row.articles_new = stats.new_today
+                run_row.articles_rejected = stats.rejected
+                run_row.llm_errors = stats.llm_new_failed + stats.llm_backlog_failed
+                run_row.status = "ok"
+                run_row.finished_at = T.now_utc()
+
+        metrics: dict = {}
+        try:
+            last_art = session.query(func.max(NewsArticle.published_at_utc)).scalar()
+            last_snap = session.query(func.max(SentimentSnapshot.computed_at)).scalar()
+            metrics = {
+                "last_article_utc": last_art.isoformat() if last_art else None,
+                "last_snapshot_utc": last_snap.isoformat() if last_snap else None,
+                "llm_fallback": compute_llm_fallback_metrics(session),
+            }
+        except Exception as exc:  # noqa: BLE001
+            log.debug("health metrics cache update skipped: %s", exc)
+
+    return T.now_utc(), metrics
+
+
 async def run_once() -> IngestStats:
     """
     Execute one full pipeline pass.
@@ -1986,7 +2146,7 @@ async def run_once() -> IngestStats:
     Never raises - errors are logged and returned in ``stats.errors`` so the
     scheduler keeps running.
     """
-    global _running, _last_update, _last_successful_tick, _news_since_update, _calendar_signals, _calendar_events, _tick_started_at
+    global _running, _last_update, _last_successful_tick, _news_since_update, _calendar_signals, _calendar_events, _tick_started_at, _health_metrics
 
     from app.database import assert_not_live_db
     assert_not_live_db()
@@ -2003,9 +2163,10 @@ async def run_once() -> IngestStats:
     _tick_started_at = T.now_utc()
     stats = IngestStats()
     started = _tick_started_at
+    run_id = None
 
     try:
-        # 1) INGESTION ---------------------------------------------------
+        # 1) INGESTION (async network I/O, no DB lock) --------------------
         report = await fetch_all_news()
         stats.fetched = len(report.articles)
         stats.errors.extend(report.errors)
@@ -2021,177 +2182,127 @@ async def run_once() -> IngestStats:
         stats.calendar_events = len(events)
         stats.calendar_signals = len(_calendar_signals)
 
-        with session_scope() as session:
-            # STEP 9.2: reseed the dedup index from stored headlines once per
-            # process so a restart does not re-admit today's events.
-            seed_dedup_index_from_db(session)
-            # Bookkeeping row for the dashboard's last-run panel. It is
-            # best-effort: a transient SQLite write lock (e.g. the morning
-            # brief holding an open write transaction) must never abort the
-            # whole pass. When this insert failed in the past, the exception
-            # unwound run_once() before _last_successful_tick was stamped, so
-            # /api/health stayed 503 no_tick_completed and the dashboard pill
-            # read "NO TICK" forever.
-            run_row: PipelineRun | None = None
-            run_id = None
-            try:
-                run_row = PipelineRun(
-                    started_at=started, status="running",
-                    articles_fetched=stats.fetched,
-                    detail={"sources_polled": report.sources_polled,
-                            "sources_ok": report.sources_ok},
-                )
-                session.add(run_row)
-                session.flush()
-                run_id = run_row.id
-            except Exception as exc:  # noqa: BLE001 - bookkeeping is best-effort
-                log.warning("Pipeline run row skipped (best-effort): %s", exc)
-                run_row = None
-                run_id = None
+        # 2) READ CONTEXT (short read session off the event loop) --------
+        existing, suppressed = await asyncio.to_thread(_prepare_tick_context_sync)
 
-            existing = _load_existing_guids(session)
-            new_articles: list[NewsArticle] = []
+        plan_now = T.now_utc()
+        report.articles = _priority_sort_articles(report.articles, now=plan_now)
 
-            # CHANGE 7: rank the fetched batch BEFORE the LLM cap is applied,
-            # so the 15 highest-priority articles get model attention. Without
-            # this the cap is hit in arrival order and a rush of low-quality
-            # noise can consume every slot, leaving a Tier 1 release to
-            # heuristics. Sort is by source_quality then published_at (newest
-            # first); every article is still ingested, only the classification
-            # mode differs.
-            report.articles = _priority_sort_articles(report.articles)
-
-            llm_calls = 0
-            for art in report.articles:
-                if art.guid in existing:
-                    if _is_fj_session_report_sync(art):
-                        log.debug(
-                            "FJ-SESSION DUP (guid already in DB): %r guid=%s",
-                            art.title[:80], art.guid,
-                        )
-                    continue
-                # Cap LLM classifications per tick. Once the batch limit is
-                # reached, remaining new articles get deterministic heuristics
-                # so a degraded endpoint cannot turn one tick into a 10-minute
-                # slog. Heuristics are always available and correct.
-                use_llm = settings.has_llm and llm_calls < LLM_BATCH_LIMIT
-                slot_used: list[bool] = []
-                try:
-                    row = await _ingest_article(
-                        art, session, stats, use_llm,
-                        allow_prefilter=True, llm_slot_used=slot_used,
-                    )
-                    if slot_used:
-                        llm_calls += 1
-                    if row is not None:
-                        existing.add(art.guid)
-                        new_articles.append(row)
-                    elif _is_fj_session_report_sync(art):
-                        log.debug(
-                            "FJ-SESSION REJECTED by _ingest_article: %r guid=%s",
-                            art.title[:80], art.guid,
-                        )
-                    elif use_llm and settings.has_llm:
-                        # Article was rejected (not new) but would have used LLM slot
-                        # Don't count this against the batch limit since it's not a new article
-                        pass
-                except Exception as exc:
-                    log.exception("Failed to ingest: %s", art.title[:80])
-                    stats.errors.append(f"ingest: {type(exc).__name__}: {exc}")
-                    # A flush failure (e.g. UNIQUE constraint on guid) leaves the
-                    # SQLAlchemy session in a "pending rollback" state. Without
-                    # this, EVERY subsequent article in the same tick dies with
-                    # PendingRollbackError and the whole batch is lost.
-                    try:
-                        session.rollback()
-                    except Exception:
-                        pass
-                    # Diagnose why a guid that is clearly in the DB still fails.
-                    if "UNIQUE constraint" in str(exc):
-                        with session_scope() as probe:
-                            from app.models.db_models import NewsArticle as _NA
-                            from sqlalchemy import select as _sel, func as _fn
-                            cnt = probe.scalar(
-                                _sel(_fn.count()).where(_NA.guid == art.guid))
-                            log.error(
-                                "GUID-COLLISION DIAG: guid=%s in_existing=%s "
-                                "db_count=%s source=%s",
-                                art.guid, art.guid in existing, cnt, art.source,
-                            )
-
-            _news_since_update += len(new_articles)
-            stats.articles_new = len(new_articles)
-
-            # 1b) LLM OVERFLOW QUEUE (expire stale + upgrade fresh high-impact first) --
-            if settings.has_llm:
-                await _process_llm_overflow_queue(
-                    session, stats, budget=max(0, LLM_BATCH_LIMIT - llm_calls),
-                )
-
-            # 1c) ONE-SHOT POLICY ----------------------------------------------
-            # Nothing to do here: the re-classification loop that used to run
-            # at this point (up to 5 previously-heuristic articles per tick) is
-            # retired. An article is classified exactly once, in the loop
-            # above, and that verdict also decides whether it is stored or
-            # deleted - so there is no second pass to make. The same rule is
-            # applied by the overnight catch-up pass in services/overnight.py.
-
-            # 1c) RETENTION -------------------------------------------------
-            # Runs BEFORE alerts and the sentiment recompute so both work
-            # against an already-trimmed database. Runs on every pass, not
-            # just once a day: the window is date-based, so a machine that
-            # was off overnight still self-corrects on its next tick.
-            stats.purged = purge_old_news(session)
-
-            # 1c) CLEAN UNROUTABLE IMPACTS ---------------------------------
-            # Legacy rows whose asset string is not a member of the Asset
-            # enum (e.g. "USOIL" after the OIL card was retired) can never be
-            # re-scored. Drop their impact rows now so the recompute below
-            # never has to see them, and so the DB does not accumulate them.
-            unroutable = _purge_unroutable_impacts(session)
-            log.info(
-                "Removed %d unroutable asset_impact rows",
-                unroutable,
+        # 3) CONCURRENT LLM PRE-CLASSIFICATION (fresh high-impact first,
+        #    no DB transaction held across network awaits) ---------------
+        precomputed_new: dict[str, tuple] = {}
+        if settings.has_llm and LLM_BATCH_LIMIT > 0:
+            planned = _plan_llm_candidates(
+                report.articles, existing, suppressed, LLM_BATCH_LIMIT, plan_now,
             )
+            if planned:
+                # Process LLM candidates one at a time so the circuit breaker
+                # (opens after 3 consecutive failures) can stop the remaining
+                # calls immediately instead of every one burning a 35s timeout.
+                # asyncio.gather previously launched every planned call before
+                # any failure was recorded, so all of them timed out.
+                cb = llm_client.circuit_breaker()
+                for art in planned:
+                    if cb.is_open:
+                        log.debug(
+                            "LLM circuit breaker open - stopping precompute early")
+                        break
+                    precomputed_new[art.guid] = await analyze_article(
+                        art.title, art.body
+                    )
 
-            # 2) ALERTS ----------------------------------------------------
-            from app.services.alerts import evaluate_and_emit
-            evaluate_and_emit(session, stats)
+        # 4a) FAST INGEST + OVERFLOW QUEUE PERSISTENCE -------------------
+        llm_tok = _PRECOMPUTED_LLM.set(precomputed_new)
+        sup_tok = _SUPPRESSED_TODAY_GUIDS.set(suppressed)
+        new_articles: list[NewsArticle] = []
+        llm_calls = 0
+        try:
+            with session_scope() as session:
+                try:
+                    run_row = PipelineRun(
+                        started_at=started, status="running",
+                        articles_fetched=stats.fetched,
+                        detail={"sources_polled": report.sources_polled,
+                                "sources_ok": report.sources_ok},
+                    )
+                    session.add(run_row)
+                    session.flush()
+                    run_id = run_row.id
+                except Exception as exc:  # noqa: BLE001 - bookkeeping is best-effort
+                    log.warning("Pipeline run row skipped (best-effort): %s", exc)
+                    run_id = None
 
-            # 3) SENTIMENT + PREP/WRAP ------------------------------------
-            _recompute_sentiment(session, stats)
+                for art in report.articles:
+                    if art.guid in existing:
+                        if _is_fj_session_report_sync(art):
+                            log.debug(
+                                "FJ-SESSION DUP (guid already in DB): %r guid=%s",
+                                art.title[:80], art.guid,
+                            )
+                        continue
+                    use_llm = settings.has_llm and llm_calls < LLM_BATCH_LIMIT
+                    slot_used: list[bool] = []
+                    try:
+                        row = await _ingest_article(
+                            art, session, stats, use_llm,
+                            allow_prefilter=True, llm_slot_used=slot_used,
+                        )
+                        if slot_used:
+                            llm_calls += 1
+                        if row is not None:
+                            existing.add(art.guid)
+                            new_articles.append(row)
+                        elif _is_fj_session_report_sync(art):
+                            log.debug(
+                                "FJ-SESSION REJECTED by _ingest_article: %r guid=%s",
+                                art.title[:80], art.guid,
+                            )
+                    except Exception as exc:
+                        log.exception("Failed to ingest: %s", art.title[:80])
+                        stats.errors.append(f"ingest: {type(exc).__name__}: {exc}")
+                        try:
+                            session.rollback()
+                        except Exception:
+                            pass
+                        if "UNIQUE constraint" in str(exc):
+                            with session_scope() as probe:
+                                from app.models.db_models import NewsArticle as _NA
+                                from sqlalchemy import select as _sel, func as _fn
+                                cnt = probe.scalar(
+                                    _sel(_fn.count()).where(_NA.guid == art.guid))
+                                log.error(
+                                    "GUID-COLLISION DIAG: guid=%s in_existing=%s "
+                                    "db_count=%s source=%s",
+                                    art.guid, art.guid in existing, cnt, art.source,
+                                )
 
-            if run_row is not None:
-                run_row.articles_new = stats.new_today
-                run_row.articles_rejected = stats.rejected
-                run_row.llm_errors = stats.llm_new_failed + stats.llm_backlog_failed
-                run_row.status = "ok"
-                run_row.finished_at = T.now_utc()
+                if settings.has_llm and LLM_BATCH_LIMIT - llm_calls > 0:
+                    # Persist all main-loop inserts (article rows + provisional
+                    # AssetImpacts) before the overflow queue deletes/re-adds
+                    # impacts for backlog articles. Without this flush, a pending
+                    # INSERT from _ingest_article and the overflow queue's INSERT
+                    # for the same (article_id, asset) collide on the UNIQUE
+                    # index ix_impact_article_asset.
+                    session.flush()
+                    await _process_llm_overflow_queue(
+                        session, stats, budget=max(0, LLM_BATCH_LIMIT - llm_calls),
+                    )
+        finally:
+            _SUPPRESSED_TODAY_GUIDS.reset(sup_tok)
+            _PRECOMPUTED_LLM.reset(llm_tok)
 
-            # 4) HEALTH CACHE ------------------------------------------------
-            # Update the in-memory metrics that /api/health and /api/dashboard
-            # use to detect staleness without a DB query. Must stay inside the
-            # session so the queries below actually run.
-            global _health_metrics
-            try:
-                last_art = session.query(
-                    func.max(NewsArticle.published_at_utc)).scalar()
-                last_snap = session.query(
-                    func.max(SentimentSnapshot.computed_at)).scalar()
-                _health_metrics = {
-                    "last_article_utc": (
-                        last_art.isoformat() if last_art else None
-                    ),
-                    "last_snapshot_utc": (
-                        last_snap.isoformat() if last_snap else None
-                    ),
-                    "per_source": report.source_stats,
-                    "llm_fallback": compute_llm_fallback_metrics(session),
-                }
-            except Exception as exc:  # noqa: BLE001 - health cache must never break the tick
-                log.debug("health metrics cache update skipped: %s", exc)
+        _news_since_update += len(new_articles)
+        stats.articles_new = len(new_articles)
 
-        _last_update = T.now_utc()
+        # 4b) RETENTION + ALERTS + RECOMPUTE + HEALTH (off event loop) ---
+        done_ts, partial_metrics = await asyncio.to_thread(
+            _finalize_tick_sync, run_id, stats,
+        )
+        if partial_metrics:
+            partial_metrics["per_source"] = report.source_stats
+            _health_metrics = partial_metrics
+
+        _last_update = done_ts
         _last_successful_tick = _last_update.isoformat()
         log.info(
             "Pipeline complete: fetched=%d new=%d rejected=%d dup=%d "
@@ -2210,7 +2321,7 @@ async def run_once() -> IngestStats:
         stats.errors.append(f"pipeline: {type(exc).__name__}: {exc}")
         try:
             with session_scope() as session:
-                row = session.get(PipelineRun, run_id) if "run_id" in dir() else None
+                row = session.get(PipelineRun, run_id) if run_id is not None else None
                 if row is not None:
                     row.status = "error"
                     row.finished_at = T.now_utc()

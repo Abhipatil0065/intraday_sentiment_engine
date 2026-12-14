@@ -351,7 +351,7 @@ def _collapse_members_unkeyed(members: list) -> list:
     return collapsed
 
 
-def cluster_signals(signals: list, window_hours: float = 0.5) -> list:
+def cluster_signals(signals: list, window_hours: float = 0.5, *, run_supersede: bool = True) -> list:
     """
     Cluster signals by normalized title within a time window.
 
@@ -376,7 +376,8 @@ def cluster_signals(signals: list, window_hours: float = 0.5) -> list:
     if not signals:
         return []
 
-    signals = supersede_corrected_signals(signals)
+    if run_supersede:
+        signals = supersede_corrected_signals(signals)
 
     # Group by asset first
     by_asset: dict = {}

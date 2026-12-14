@@ -15,6 +15,7 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from functools import lru_cache
 
 from app.config import settings
 from app.logging_conf import get_logger
@@ -128,22 +129,36 @@ class ReleaseSignature:
     identity_token: str
 
 
+_NON_MFG_RE = re.compile(r"\bnon[-\s]?mfg\b|\bnon[-\s]?manufacturing\b")
+_SERVICES_RE = re.compile(r"\bservices\b")
+_COMPOSITE_RE = re.compile(r"\bcomposite\b")
+_MFG_RE = re.compile(r"\b(?:mfg|manufacturing)\b")
+_SUPERCORE_RE = re.compile(r"\bsupercore\b|super-core")
+_CORE_RE = re.compile(r"\bcore\b|ex[-\s]*(?:food|energy)")
+_CONTINUING_RE = re.compile(r"\bcontinuing\b")
+_INITIAL_RE = re.compile(r"\binitial\b")
+_FORECAST_SPAN_RE = re.compile(
+    r"\b(?:forecast|expected|consensus|estimate|previous|prior)\b\s*[:=]?\s*[+-]?\d[\d,]*(?:\.\d+)?\s*[kKmMbB%]?",
+    re.IGNORECASE,
+)
+
+
 def _extract_release_subscope(lowered: str) -> str:
-    if re.search(r"\bnon[-\s]?mfg\b|\bnon[-\s]?manufacturing\b", lowered):
+    if _NON_MFG_RE.search(lowered):
         return "non_mfg"
-    if re.search(r"\bservices\b", lowered):
+    if _SERVICES_RE.search(lowered):
         return "services"
-    if re.search(r"\bcomposite\b", lowered):
+    if _COMPOSITE_RE.search(lowered):
         return "composite"
-    if re.search(r"\b(?:mfg|manufacturing)\b", lowered):
+    if _MFG_RE.search(lowered):
         return "mfg"
-    if re.search(r"\bsupercore\b|super-core", lowered):
+    if _SUPERCORE_RE.search(lowered):
         return "supercore"
-    if re.search(r"\bcore\b|ex[-\s]*(?:food|energy)", lowered):
+    if _CORE_RE.search(lowered):
         return "core"
-    if re.search(r"\bcontinuing\b", lowered):
+    if _CONTINUING_RE.search(lowered):
         return "continuing"
-    if re.search(r"\binitial\b", lowered):
+    if _INITIAL_RE.search(lowered):
         return "initial"
     return "headline"
 
@@ -182,12 +197,7 @@ def _extract_release_actual(title: str, period_text: str) -> float | None:
     # strip period years/quarters and forecast/previous spans before reading first figure.
     cleaned = _QUARTER_RE.sub(" ", title)
     cleaned = _YEAR_RE.sub(" ", cleaned)
-    cleaned = re.sub(
-        r"\b(?:forecast|expected|consensus|estimate|previous|prior)\b\s*[:=]?\s*[+-]?\d[\d,]*(?:\.\d+)?\s*[kKmMbB%]?",
-        " ",
-        cleaned,
-        flags=re.IGNORECASE,
-    )
+    cleaned = _FORECAST_SPAN_RE.sub(" ", cleaned)
     m_num = _RELEASE_GEN_NUM_RE.search(cleaned)
     if m_num:
         val = to_float(m_num.group(1))
@@ -196,6 +206,7 @@ def _extract_release_actual(title: str, period_text: str) -> float | None:
     return None
 
 
+@lru_cache(maxsize=8192)
 def extract_release_signature(title: str) -> ReleaseSignature | None:
     """Return structured fingerprint for headlines naming a statistical/inventory release."""
     raw = title or ""
@@ -267,6 +278,7 @@ def release_signatures_compatible(
     return True
 
 
+@lru_cache(maxsize=8192)
 def extract_macro_release_subseries(title: str) -> tuple[str, str, str | None, str] | None:
     """Return ``(series, scope, cadence, country)`` for named macro prints, or ``None``.
 
@@ -281,9 +293,9 @@ def extract_macro_release_subseries(title: str) -> tuple[str, str, str | None, s
             break
     if base is None:
         return None
-    if re.search(r"\bsupercore\b|super-core", text):
+    if _SUPERCORE_RE.search(text):
         scope = "supercore"
-    elif re.search(r"\bcore\b|ex[-\s]*(?:food|energy)", text):
+    elif _CORE_RE.search(text):
         scope = "core"
     else:
         scope = "headline"
@@ -366,10 +378,69 @@ class EventDeduplicator:
             hours=window_hours if window_hours is not None else settings.dedup_time_window_hours
         )
         self._events: list[tuple[set[str], str, str, datetime]] = []
+        # Parallel precomputed signatures & inverted indexes to avoid O(N) scans
+        self._event_meta: list[tuple[
+            tuple[str, str, str | None, str] | None,
+            ReleaseSignature | None,
+            bool,
+        ]] = []
+        self._by_token: dict[str, set[int]] = {}
+        self._by_release_series: dict[str, set[int]] = {}
+
+    def clear(self) -> None:
+        self._events.clear()
+        self._event_meta.clear()
+        self._by_token.clear()
+        self._by_release_series.clear()
+
+    def clone(self) -> EventDeduplicator:
+        """Return an independent shallow copy of the current index for planning."""
+        dup = EventDeduplicator.__new__(EventDeduplicator)
+        dup.threshold = self.threshold
+        dup.window = self.window
+        dup._events = list(self._events)
+        dup._event_meta = list(self._event_meta)
+        dup._by_token = {k: set(v) for k, v in self._by_token.items()}
+        dup._by_release_series = {k: set(v) for k, v in self._by_release_series.items()}
+        return dup
+
+    def _index_entry(
+        self,
+        idx: int,
+        tokens: set[str],
+        release_sig: ReleaseSignature | None,
+    ) -> None:
+        for tok in tokens:
+            bucket = self._by_token.get(tok)
+            if bucket is None:
+                self._by_token[tok] = {idx}
+            else:
+                bucket.add(idx)
+        if release_sig is not None and release_sig.actual is not None:
+            rbucket = self._by_release_series.get(release_sig.series)
+            if rbucket is None:
+                self._by_release_series[release_sig.series] = {idx}
+            else:
+                rbucket.add(idx)
 
     def _prune(self, now: datetime) -> None:
+        if not self._events:
+            return
         cutoff = now - self.window
-        self._events = [e for e in self._events if e[3] >= cutoff]
+        if not any(e[3] < cutoff for e in self._events):
+            return
+        kept_events: list[tuple[set[str], str, str, datetime]] = []
+        kept_meta = []
+        for ev, meta in zip(self._events, self._event_meta):
+            if ev[3] >= cutoff:
+                kept_events.append(ev)
+                kept_meta.append(meta)
+        self._events = kept_events
+        self._event_meta = kept_meta
+        self._by_token.clear()
+        self._by_release_series.clear()
+        for idx, (ev, meta) in enumerate(zip(self._events, self._event_meta)):
+            self._index_entry(idx, ev[0], meta[1])
 
     def match(self, title: str, published_at: datetime,
               now: datetime | None = None) -> DedupeResult:
@@ -398,14 +469,28 @@ class EventDeduplicator:
         release_sig = extract_release_signature(title)
         is_corr = is_correction_or_retraction(title)
 
+        # Only events sharing >= 1 token OR sharing a numeric release series can
+        # possibly achieve score > 0 (and release_signatures_compatible requires
+        # identical series when both have release_sig).
+        cand_ids: set[int] = set()
+        for tok in tokens:
+            bucket = self._by_token.get(tok)
+            if bucket:
+                cand_ids.update(bucket)
+        if release_sig is not None and release_sig.actual is not None:
+            rbucket = self._by_release_series.get(release_sig.series)
+            if rbucket:
+                cand_ids.update(rbucket)
+
         best_key, best_title, best_score = None, None, 0.0
-        for ev_tokens, key, ev_title, _ts in self._events:
+        for idx in cand_ids:
+            ev_tokens, key, ev_title, _ts = self._events[idx]
+            ev_rel_sig, ev_release_sig, ev_is_corr = self._event_meta[idx]
             # Never merge a correction/revision onto an uncorrected original report
-            if is_corr != is_correction_or_retraction(ev_title):
+            if is_corr != ev_is_corr:
                 continue
-            if not _compatible_macro_release(rel_sig, extract_macro_release_subseries(ev_title)):
+            if not _compatible_macro_release(rel_sig, ev_rel_sig):
                 continue
-            ev_release_sig = extract_release_signature(ev_title)
             if not release_signatures_compatible(release_sig, ev_release_sig):
                 continue
             jac = similarity(tokens, ev_tokens)
@@ -437,7 +522,10 @@ class EventDeduplicator:
         rel_part = release_sig.identity_token if release_sig is not None else ""
         key_seed = (frozenset(tokens), rel_part, is_corr)
         key = f"{published_at.timestamp():.0f}-{abs(hash(key_seed)):x}"
+        new_idx = len(self._events)
         self._events.append((tokens, key, title, published_at))
+        self._event_meta.append((rel_sig, release_sig, is_corr))
+        self._index_entry(new_idx, tokens, release_sig)
         return DedupeResult(event_key=key, canonical_title=title, is_new_event=True)
 
     def seed_from_titles(self, titles: Iterable[str],

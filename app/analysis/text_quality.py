@@ -19,6 +19,7 @@ All multipliers are bounded and read from config. Every function is pure.
 from __future__ import annotations
 
 import re
+from functools import lru_cache
 
 from app.analysis.text_match import contains_cue, contains_phrase
 from app.config import settings
@@ -283,6 +284,7 @@ _DISPUTED_ATTACK_CLAIM_DENIAL_RE = re.compile(
 )
 
 
+@lru_cache(maxsize=8192)
 def is_disputed_event(text: str) -> bool:
     """
     True when one party reports/claims an attack or physical supply disruption
@@ -310,6 +312,7 @@ _PURE_RETRACTION_RE = re.compile(
 )
 
 
+@lru_cache(maxsize=8192)
 def is_pure_retraction(text: str) -> bool:
     """True when a headline withdraws/retracts an earlier story without asserting a new catalyst."""
     if not text:
@@ -317,6 +320,7 @@ def is_pure_retraction(text: str) -> bool:
     return bool(_PURE_RETRACTION_RE.search(text))
 
 
+@lru_cache(maxsize=8192)
 def is_denied_report(text: str) -> bool:
     """True when a single party denies a rumour/report about itself (stays NEUTRAL)."""
     if not text:
@@ -521,6 +525,7 @@ def strip_fx_pair_quotes(text: str) -> str:
     return _FX_PAIR_QUOTE_RE.sub(" ", text or "")
 
 
+@lru_cache(maxsize=8192)
 def is_price_action(text: str) -> bool:
     """
     True when the headline reports a price move or market recap.
@@ -547,6 +552,7 @@ def is_price_action(text: str) -> bool:
     ))
 
 
+@lru_cache(maxsize=8192)
 def has_price_derived_marker(text: str) -> bool:
     """True when text mentions price recaps, ratios, VIX, charts, or options positioning."""
     if not text:
@@ -557,6 +563,7 @@ def has_price_derived_marker(text: str) -> bool:
     return any(contains_phrase(lowered, m) for m in PRICE_DERIVED_MARKERS)
 
 
+@lru_cache(maxsize=8192)
 def has_news_cause(text: str) -> bool:
     """True when text names a fundamental news catalyst or economic release."""
     if not text:
@@ -570,6 +577,7 @@ def has_news_cause(text: str) -> bool:
     return _has_military_strike_or_attack(cleaned)
 
 
+@lru_cache(maxsize=8192)
 def is_pure_price_derived(text: str, has_news_event: bool | None = None) -> bool:
     """
     True when text is purely price-derived (price move, ratio, VIX, technical chart,
@@ -582,6 +590,7 @@ def is_pure_price_derived(text: str, has_news_event: bool | None = None) -> bool
     return not has_news_cause(text)
 
 
+@lru_cache(maxsize=8192)
 def directional_multiplier(text: str) -> float:
     """
     NEWS-ONLY weight multiplier: exact 0.0 for pure price-derived recaps,

@@ -28,7 +28,7 @@ log = get_logger(__name__)
 # Per-call timeout for a single LLM classification request. 30s ceiling so a
 # single failing article cannot stall the tick. The circuit breaker will
 # skip LLM entirely after 3 consecutive 503s/timeouts.
-LLM_CALL_TIMEOUT_SECONDS: int = 30
+LLM_CALL_TIMEOUT_SECONDS: int = 35
 
 _SEMAPHORE: asyncio.Semaphore | None = None
 _CLIENT: httpx.AsyncClient | None = None
@@ -231,7 +231,10 @@ async def get_client() -> httpx.AsyncClient:
     if _CLIENT is None or _CLIENT.is_closed or _CLIENT_LOOP is not current_loop:
         _CLIENT = httpx.AsyncClient(
             base_url=settings.llm_base_url.rstrip("/"),
-            timeout=settings.llm_timeout_seconds,
+            timeout=httpx.Timeout(
+                timeout=max(float(settings.llm_timeout_seconds), float(LLM_CALL_TIMEOUT_SECONDS)),
+                connect=10.0,
+            ),
             headers={
                 "Authorization": f"Bearer {settings.llm_api_key}",
                 "Content-Type": "application/json",
@@ -411,15 +414,20 @@ async def chat_json(
             if "circuit breaker" in str(exc) or "503" in str(exc) or "auth rejected" in str(exc):
                 raise  # auth failures, 503, and open breaker are terminal - do not retry
             raise
-        except asyncio.TimeoutError:
+        except (asyncio.TimeoutError, httpx.TimeoutException) as exc:
             await cb.record_failure()
-            raise
+            log.warning(
+                "LLM call timed out (attempt %d/3): %s",
+                attempt + 1, type(exc).__name__,
+            )
+            raise TimeoutError(f"LLM call timed out ({type(exc).__name__})") from exc
         except Exception as exc:  # noqa: BLE001
             last_exc = exc
+            err_msg = f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
             wait = 0.5 * (2**attempt)
             log.warning(
                 "LLM call failed (attempt %d/3): %s - retrying in %.1fs",
-                attempt + 1, exc, wait,
+                attempt + 1, err_msg, wait,
             )
             await asyncio.sleep(wait)
 
