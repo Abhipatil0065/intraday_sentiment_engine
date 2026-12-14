@@ -127,8 +127,314 @@ _FAMILY_STD_KEY: dict[str, str] = {
     "yields": "yield",
     "growth": "payroll",
     "cool": "unemployment rate",
+    "crude_inventory": "crude oil inventories",
     UNKNOWN_FAMILY: "",
 }
+
+CRUDE_INVENTORY_FAMILY = "crude_inventory"
+
+_REFINED_PRODUCT_RE = re.compile(
+    r"\b(?:gasoline|distillates?|heating\s+oil|diesel|jet\s+fuel|rbob|ulsd|motor\s+fuel)\b",
+    re.IGNORECASE,
+)
+_STOCKS_OR_INVENTORY_CUE_RE = re.compile(
+    r"\b(?:inventor(?:y|ies)|stocks?|draw(?:down)?|build|actual)\b",
+    re.IGNORECASE,
+)
+_CRUDE_INVENTORY_RE = re.compile(
+    r"\b(?:eia|api)\s+(?:weekly\s+)?(?:us\s+|u\.s\.\s+)?crude(?:\s+oil)?\s+(?:inventor(?:y|ies)|stocks?|draw(?:down)?|build)?\b|"
+    r"\b(?:us\s+|u\.s\.\s+|cushing\s+)?crude(?:\s+oil)?\s+(?:inventor(?:y|ies)|stocks?|draw(?:down)?|build)\b|"
+    r"\b(?:draw|build)\s+in\s+(?:us\s+|u\.s\.\s+)?crude(?:\s+oil)?(?:\s+(?:stocks?|inventor(?:y|ies)))?\b|"
+    r"\bcrude(?:\s+oil)?\s+(?:inventor(?:y|ies)|stocks?)\s+(?:fell|draw|rose|build|drop|dropped|climb|climbed|jump|jumped|actual)\b",
+    re.IGNORECASE,
+)
+_CRUDE_PREVIEW_RE = re.compile(
+    r"\b(?:preview|what to watch|ahead of|look ahead|expected to report|scheduled|consensus is)\b",
+    re.IGNORECASE,
+)
+_DRAW_WORD_RE = re.compile(r"\b(?:draw|drawdown|fell|drop|dropped|decline|declined)\b", re.IGNORECASE)
+_BUILD_WORD_RE = re.compile(r"\b(?:build|built|rose|climb|climbed|jump|jumped|increase|increased|added)\b", re.IGNORECASE)
+_INLINE_CRUDE_RE = re.compile(
+    r"\b(?:in\s+line\s+with|matches|matched|as\s+expected|at\s+consensus)\b",
+    re.IGNORECASE,
+)
+
+
+def is_crude_inventory_headline(text: str) -> bool:
+    """True when text names crude oil inventories/stocks (not gasoline/distillates alone)."""
+    return bool(text and _CRUDE_INVENTORY_RE.search(text))
+
+
+def is_refined_product_only_stocks(text: str) -> bool:
+    """True when headline reports gasoline/distillate stocks without crude oil stocks."""
+    t = text or ""
+    return bool(
+        _REFINED_PRODUCT_RE.search(t)
+        and _STOCKS_OR_INVENTORY_CUE_RE.search(t)
+        and not is_crude_inventory_headline(t)
+    )
+
+
+def is_api_crude_inventory(text: str) -> bool:
+    """True when text is an API (non-official) crude inventory report."""
+    t = text or ""
+    return bool(
+        is_crude_inventory_headline(t)
+        and re.search(r"\bapi\b", t, re.IGNORECASE)
+        and not re.search(r"\beia\b", t, re.IGNORECASE)
+    )
+
+
+def is_eia_crude_inventory(text: str) -> bool:
+    """True when text is an official EIA crude inventory report."""
+    t = text or ""
+    return bool(is_crude_inventory_headline(t) and re.search(r"\beia\b", t, re.IGNORECASE))
+
+
+def _isolate_crude_clause(text: str) -> str:
+    """Return only the crude-inventory clause so gasoline/distillate numbers never bleed in."""
+    if not text:
+        return ""
+    # Split multi-product summaries on semicolon, pipe, or ", Gasoline/Distillate..."
+    parts = re.split(
+        r"[;|]+|,\s*(?=(?:gasoline|distillates?|heating\s+oil|diesel|jet\s+fuel|crude)\b)",
+        text,
+        flags=re.IGNORECASE,
+    )
+    crude_parts = [p.strip() for p in parts if _CRUDE_INVENTORY_RE.search(p)]
+    if crude_parts:
+        return " ; ".join(crude_parts)
+    # Fallback: truncate right before any refined-product mention after the crude hit
+    crude_m = _CRUDE_INVENTORY_RE.search(text)
+    if not crude_m:
+        return text
+    ref_m = _REFINED_PRODUCT_RE.search(text, crude_m.end())
+    if ref_m:
+        return text[: ref_m.start()].strip(" ,;:")
+    return text
+
+
+def _apply_inventory_sign(value: float, raw: str, context: str) -> float:
+    """Apply negative sign for unsigned draw wording; respect explicit +/- signs."""
+    raw_s = (raw or "").strip()
+    if raw_s.startswith(("+", "-")):
+        return value
+    if _DRAW_WORD_RE.search(context) and not _BUILD_WORD_RE.search(context):
+        return -abs(value)
+    if _BUILD_WORD_RE.search(context) and not _DRAW_WORD_RE.search(context):
+        return abs(value)
+    return value
+
+
+_CRUDE_VS_RE = re.compile(
+    rf"({_NUM})(?:\s*(?:barrels?|bbls?|mil|million|draw|build))*\s*"
+    rf"(?:vs\.?|versus|against)\s+(?:the\s+|a\s+|an\s+|expected\s+|forecast\s+)?({_NUM})"
+    r"(?:\s+(?:barrels?|bbls?|draw|build))*"
+    r"(?:\s*(forecast|expected|consensus|estimate|est\.?|previous|prior))?",
+    re.IGNORECASE,
+)
+
+
+def _extract_crude_inventory_print(text: str) -> ReleasePrint | None:
+    """Extract a signed crude inventory print without ever falling back to previous."""
+    if not is_crude_inventory_headline(text):
+        return None
+    clause = _isolate_crude_clause(text)
+    lowered = clause.lower()
+    if _CRUDE_PREVIEW_RE.search(lowered) and _labelled(lowered, "actual") is None:
+        return None
+
+    actual, actual_raw = _labelled_raw(lowered, "actual")
+    forecast, forecast_raw = _labelled_raw(lowered, "forecast")
+    previous, previous_raw = _labelled_raw(lowered, "previous")
+
+    if actual is None:
+        vs_m = _CRUDE_VS_RE.search(lowered)
+        if vs_m:
+            first_raw, second_raw = vs_m.group(1), vs_m.group(2)
+            first_v, second_v = to_float(first_raw), to_float(second_raw)
+            if first_v is not None:
+                left_ctx = lowered[max(0, vs_m.start() - 60):vs_m.end(1) + 25]
+                actual = _apply_inventory_sign(first_v, first_raw, left_ctx)
+                actual_raw = first_raw
+                if second_v is not None:
+                    exp_kind = (vs_m.group(3) or "forecast").lower()
+                    right_ctx = lowered[vs_m.start(2):min(len(lowered), vs_m.end() + 30)]
+                    signed_second = _apply_inventory_sign(second_v, second_raw, right_ctx)
+                    if exp_kind in ("previous", "prior"):
+                        previous, previous_raw = signed_second, second_raw
+                    else:
+                        forecast, forecast_raw = signed_second, second_raw
+
+    # Single actual number without forecast or vs (e.g. "API Crude Stocks build 2.4M",
+    # "API reports crude oil draw of 4.5M barrels", "EIA reports unexpected 6.1M barrel build")
+    if actual is None:
+        num_m = re.search(rf"({_NUM})", lowered)
+        if num_m and _STOCKS_OR_INVENTORY_CUE_RE.search(lowered):
+            raw = num_m.group(1)
+            val = to_float(raw)
+            if val is not None:
+                ctx = lowered[max(0, num_m.start() - 40):min(len(lowered), num_m.end() + 25)]
+                actual = _apply_inventory_sign(val, raw, ctx)
+                actual_raw = raw
+
+    if actual is None:
+        return None
+
+    # Do not extract any number when projection text lacks an explicit actual/draw/build release verb
+    if _PROJECTION.search(lowered) and _labelled(lowered, "actual") is None and forecast is None:
+        if not (_DRAW_WORD_RE.search(lowered) or _BUILD_WORD_RE.search(lowered)):
+            return None
+
+    return ReleasePrint(
+        actual=actual,
+        forecast=forecast,
+        previous=previous,
+        title=clause[:150],
+        family=CRUDE_INVENTORY_FAMILY,
+        actual_raw=actual_raw,
+        forecast_raw=forecast_raw,
+        previous_raw=previous_raw,
+    )
+
+
+def qualitative_crude_expectation(text: str) -> Direction | None:
+    """Resolve no-number (or worded) crude draw/build expectation surprises.
+
+    Returns Direction.BULLISH, Direction.BEARISH, Direction.NEUTRAL (explicit in-line),
+    or None when no expectation comparison is stated.
+    """
+    if not is_crude_inventory_headline(text):
+        return None
+    clause = _isolate_crude_clause(text).lower()
+    if _CRUDE_PREVIEW_RE.search(clause) and _labelled(clause, "actual") is None:
+        return None
+    if _INLINE_CRUDE_RE.search(clause):
+        return Direction.NEUTRAL
+
+    bigger_word = r"(?:bigger|larger|greater|wider|deeper|heavier|more|steeper)"
+    smaller_word = r"(?:smaller|less|lesser|narrower|lighter|weaker|modest)"
+    exp_word = r"(?:expected|forecast|forecasts|anticipated|estimated|expectations|expectation|consensus)"
+    beat_word = r"(?:beats?|tops?|topped|exceeds?|exceeded|surpass(?:es|ed)?|above)"
+    miss_word = r"(?:miss(?:es|ed)?|falls?\s+short\s+of|fell\s+short\s+of|below)"
+
+    # Bigger draw -> BULLISH
+    if (
+        re.search(rf"\b{bigger_word}[\s-]+than[\s-]+{exp_word}\b[^;]{{0,50}}\bdraw\b", clause)
+        or re.search(rf"\bdraw\b[^;]{{0,45}}\b(?:{bigger_word}\s+than\s+{exp_word}|{beat_word}\s+{exp_word})\b", clause)
+        or re.search(r"\b(?:unexpected|unexpectedly\s+large|surprise)\b[^;]{0,35}\bdraw\b", clause)
+    ):
+        return Direction.BULLISH
+
+    # Smaller draw -> BEARISH (negative actual > more-negative forecast)
+    if (
+        re.search(rf"\b{smaller_word}[\s-]+than[\s-]+{exp_word}\b[^;]{{0,50}}\bdraw\b", clause)
+        or re.search(rf"\bdraw\b[^;]{{0,45}}\b(?:{smaller_word}\s+than\s+{exp_word}|{miss_word}\s+{exp_word})\b", clause)
+    ):
+        return Direction.BEARISH
+
+    # Bigger build -> BEARISH
+    if (
+        re.search(rf"\b{bigger_word}[\s-]+than[\s-]+{exp_word}\b[^;]{{0,50}}\bbuild\b", clause)
+        or re.search(rf"\bbuild\b[^;]{{0,45}}\b(?:{bigger_word}\s+than\s+{exp_word}|{beat_word}\s+{exp_word})\b", clause)
+        or re.search(r"\b(?:unexpected|unexpectedly\s+large|surprise)\b[^;]{0,35}\bbuild\b", clause)
+    ):
+        return Direction.BEARISH
+
+    # Smaller build -> BULLISH (smaller build = tighter supply than expected)
+    if (
+        re.search(rf"\b{smaller_word}[\s-]+than[\s-]+{exp_word}\b[^;]{{0,50}}\bbuild\b", clause)
+        or re.search(rf"\bbuild\b[^;]{{0,45}}\b(?:{smaller_word}\s+than\s+{exp_word}|{miss_word}\s+{exp_word})\b", clause)
+    ):
+        return Direction.BULLISH
+
+    return None
+
+
+def resolve_crude_inventory(
+    text: str,
+) -> tuple[bool, Direction, str, float, ReleasePrint | None]:
+    """Single source of truth for EIA/API crude inventory releases.
+
+    Returns ``(is_valid_release, direction, reason, surprise_weight_val, print_obj)``.
+    """
+    if not is_crude_inventory_headline(text):
+        return False, Direction.NEUTRAL, "", 1.0, None
+    clause = _isolate_crude_clause(text)
+    if _CRUDE_PREVIEW_RE.search(clause) and _labelled(clause.lower(), "actual") is None:
+        return False, Direction.NEUTRAL, "", 1.0, None
+
+    p = _extract_crude_inventory_print(text)
+    qual = qualitative_crude_expectation(text)
+
+    if p is not None:
+        if p.forecast is not None:
+            delta = float(p.actual) - float(p.forecast)
+            a_lbl = p.actual_raw or f"{p.actual:g}"
+            f_lbl = p.forecast_raw or f"{p.forecast:g}"
+            if abs(delta) < _EPS:
+                return (
+                    True,
+                    Direction.NEUTRAL,
+                    f"Crude inventories actual {a_lbl} matched forecast {f_lbl} -> NEUTRAL for Oil (USOIL).",
+                    1.0,
+                    p,
+                )
+            if delta < 0:
+                return (
+                    True,
+                    Direction.BULLISH,
+                    f"Crude inventories actual {a_lbl} below forecast {f_lbl} (tighter supply) -> BULLISH for Oil (USOIL).",
+                    surprise_weight(p, text),
+                    p,
+                )
+            return (
+                True,
+                Direction.BEARISH,
+                f"Crude inventories actual {a_lbl} above forecast {f_lbl} (looser supply) -> BEARISH for Oil (USOIL).",
+                surprise_weight(p, text),
+                p,
+            )
+        if qual is not None:
+            return (
+                True,
+                qual,
+                f"Crude inventories surprise ({qual.value.lower()}) -> {qual.value} for Oil (USOIL).",
+                1.25 if qual in (Direction.BULLISH, Direction.BEARISH) else 1.0,
+                p,
+            )
+        return (
+            True,
+            Direction.NEUTRAL,
+            "Crude inventories actual with no published forecast -> NEUTRAL for Oil (USOIL) (previous not used).",
+            1.0,
+            p,
+        )
+
+    if qual is not None:
+        return (
+            True,
+            qual,
+            f"Crude inventories expectation surprise ({qual.value.lower()}) -> {qual.value} for Oil (USOIL).",
+            1.2 if qual in (Direction.BULLISH, Direction.BEARISH) else 1.0,
+            None,
+        )
+
+    # Actual draw/build headline without numbers AND without expectation comparison -> valid release, Neutral
+    if _STOCKS_OR_INVENTORY_CUE_RE.search(clause):
+        return (
+            True,
+            Direction.NEUTRAL,
+            "Crude inventories update without forecast comparison -> NEUTRAL for Oil (USOIL).",
+            1.0,
+            None,
+        )
+    return False, Direction.NEUTRAL, "", 1.0, None
+
+
+def is_valid_crude_inventory_release(text: str) -> bool:
+    """True when text is an actual EIA/API crude inventory release (directional or neutral)."""
+    return resolve_crude_inventory(text)[0]
 
 # The named indicator half of a release pattern. Deliberately broader than
 # _FAMILIES: an unclassifiable print still parses, its direction then just
@@ -217,6 +523,11 @@ def _extract_prints(text: str) -> list[ReleasePrint]:
     lowered = (text or "").lower()
     if not lowered.strip():
         return []
+
+    # Check crude oil inventories first so signed draws/builds isolate cleanly from gasoline/distillates
+    crude_print = _extract_crude_inventory_print(text)
+    if crude_print is not None:
+        return [crude_print]
 
     # Find all indicator positions in the text
     indicator_hits: list[tuple[int, str, str]] = []  # (position, indicator_text, family)
@@ -435,9 +746,15 @@ def surprise_delta(p: ReleasePrint) -> float | None:
     """
     actual minus forecast, falling back to actual minus previous.
 
+    For crude oil inventory prints (``family == "crude_inventory"``), NEVER
+    fall back to ``previous``: no forecast means ``None`` (Neutral).
     None when there is no expectation at all - the engine does not invent
     the consensus it was not given.
     """
+    if getattr(p, "family", "") == CRUDE_INVENTORY_FAMILY:
+        if p.forecast is None:
+            return None
+        return float(p.actual) - float(p.forecast)
     base = p.forecast if p.forecast is not None else p.previous
     if base is None:
         return None
@@ -487,12 +804,17 @@ def direction_for(asset: Asset, p: ReleasePrint | None,
     """
     if p is None:
         return cue_direction
+    family = p.family if p.family else indicator_family(p.title)
+    if family == CRUDE_INVENTORY_FAMILY:
+        delta = surprise_delta(p)
+        if delta is None or abs(delta) < _EPS:
+            return Direction.NEUTRAL
+        if asset is Asset.OIL:
+            return Direction.BULLISH if delta < 0 else Direction.BEARISH
+        return cue_direction
     delta = surprise_delta(p)
     if delta is None or abs(delta) < _EPS:
         return cue_direction
-    # Use the family stored in the print (set during parsing), fall back to
-    # detecting from title for backward compatibility with manually created prints
-    family = p.family if p.family else indicator_family(p.title)
     if family is UNKNOWN_FAMILY:
         return cue_direction
     hot = HOT_DIRECTION.get(asset)
@@ -555,7 +877,10 @@ def surprise_weight(p: ReleasePrint | None, text: str = "") -> float:
     """
     if p is None:
         return 1.0
-    base = p.forecast if p.forecast is not None else p.previous
+    if getattr(p, "family", "") == CRUDE_INVENTORY_FAMILY:
+        base = p.forecast
+    else:
+        base = p.forecast if p.forecast is not None else p.previous
     weight = 1.0
     if base is not None:
         # Use family-specific std key if available, otherwise fall back to title

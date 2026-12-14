@@ -1353,6 +1353,35 @@ def detect_event_types(text: str, category: NewsCategory) -> list:
         found = [e for e in found if e is not EventType.GEOPOLITICAL_RISK]
         if not found:
             found = [EventType.GENERAL_MACRO]
+
+    # Crude inventory vs refined-product guard (gasoline/distillates never read as crude stocks)
+    from app.analysis.release_surprise import (
+        is_crude_inventory_headline,
+        is_refined_product_only_stocks,
+        resolve_crude_inventory,
+    )
+    from app.models.enums import Direction
+
+    if is_refined_product_only_stocks(text or ""):
+        found = [
+            e for e in found
+            if e not in (EventType.OIL_SUPPLY_TIGHTNESS, EventType.OIL_SUPPLY_GLUT)
+        ]
+        if not found:
+            found = [EventType.GENERAL_MACRO]
+    elif is_crude_inventory_headline(text or ""):
+        is_rel, crude_dir, _, _, _ = resolve_crude_inventory(text or "")
+        if is_rel:
+            found = [
+                e for e in found
+                if e not in (EventType.OIL_SUPPLY_TIGHTNESS, EventType.OIL_SUPPLY_GLUT)
+            ]
+            if crude_dir is Direction.BULLISH:
+                found.insert(0, EventType.OIL_SUPPLY_TIGHTNESS)
+            elif crude_dir is Direction.BEARISH:
+                found.insert(0, EventType.OIL_SUPPLY_GLUT)
+            elif not found:
+                found = [EventType.GENERAL_MACRO]
     return found
 
 
@@ -1439,6 +1468,8 @@ def resolve(text: str, category: NewsCategory,
                 scale, priced_in_flag)
         return out
 
+    from app.analysis.release_surprise import is_crude_inventory_headline
+    _is_crude_inv = is_crude_inventory_headline(text or "")
     out = {}
     # Flow events carry their own sign from the flow wording (see _FLOW_*).
     flow_sign = _flow_sign(text)
@@ -1453,6 +1484,11 @@ def resolve(text: str, category: NewsCategory,
                     continue
                 if event_type is EventType.OIL_SUPPLY_TIGHTNESS and not oil_tightness_allowed(lowered):
                     continue
+            elif (
+                _is_crude_inv
+                and event_type in (EventType.OIL_SUPPLY_TIGHTNESS, EventType.OIL_SUPPLY_GLUT)
+            ):
+                continue
             if (asset is Asset.EQUITY
                     and event_type is EventType.OIL_SUPPLY_TIGHTNESS
                     and not oil_tightness_allowed(lowered)):

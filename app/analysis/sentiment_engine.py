@@ -113,6 +113,9 @@ class Bias(str, Enum):
     NEUTRAL = "NEUTRAL"
 
 
+# API is a private industry estimate, whereas EIA is the official weekly figure.
+API_INVENTORY_MULTIPLIER = 0.60
+
 STRENGTH_MULT = {
     ImpactStrength.VERY_HIGH: 1.00,
     ImpactStrength.HIGH: 0.72,
@@ -1097,11 +1100,14 @@ def _signal_weight(s: WeightedSignal, now: datetime | None) -> float:
     # else: no detected events, leave asset_sensitivity as ASSET_SENSITIVITY_UNKNOWN (0.5)
 
     from app.analysis import text_quality as tq
+    from app.analysis.release_surprise import is_api_crude_inventory
+
     news_only_mult = tq.directional_multiplier(s.title)
     if news_only_mult <= 0.0:
         return 0.0
 
-    return decay * rel * per * qual * sess * corr * surprise * tier * metal_mult * earnings_mult * asset_sensitivity * s.speaker_tier * news_only_mult
+    api_mult = API_INVENTORY_MULTIPLIER if (s.asset is Asset.OIL and is_api_crude_inventory(s.title)) else 1.0
+    return decay * rel * per * qual * sess * corr * surprise * tier * metal_mult * earnings_mult * asset_sensitivity * s.speaker_tier * news_only_mult * api_mult
 
 
 def _mode_for(signals: Sequence[WeightedSignal]) -> str:

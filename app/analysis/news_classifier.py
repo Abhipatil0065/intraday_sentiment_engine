@@ -172,11 +172,14 @@ def is_section_b_verdict(analysis: ArticleAnalysis, *,
     reach a card anyway and deleting it would only empty the feed on a day the
     model is unavailable.
     """
+    from app.analysis.release_surprise import is_valid_crude_inventory_release
     from app.config import settings
 
     if not settings.drop_low_impact_articles:
         return True
     if settings.only_llm_verdict_may_drop and not llm_used:
+        return True
+    if is_valid_crude_inventory_release(getattr(analysis, "event_title", "") or ""):
         return True
     if analysis.importance in HIGH_IMPORTANCE:
         return True
@@ -303,6 +306,77 @@ def _apply_release_surprise(result: ArticleAnalysis, text: str) -> None:
                 f"({prints[0].actual - base:+g}) -> {direction.value.lower()} "
                 f"for {impact.asset.label}.")
         impact.transmission = _transmission_for(impact.asset, direction)
+
+
+def _apply_crude_inventory_rules(result: ArticleAnalysis, text: str) -> None:
+    """Enforce EIA/API crude inventory and refined-product rules on BOTH paths."""
+    from app.analysis import text_quality as tq
+    from app.analysis.release_surprise import (
+        is_api_crude_inventory,
+        is_refined_product_only_stocks,
+        resolve_crude_inventory,
+    )
+
+    if is_refined_product_only_stocks(text):
+        for impact in result.assets:
+            if impact.asset is Asset.OIL:
+                impact.direction = Direction.NEUTRAL
+                impact.strength = ImpactStrength.LOW
+                impact.transmission = _transmission_for(Asset.OIL, Direction.NEUTRAL)
+                impact.reason = (
+                    "Refined-product (gasoline/distillate) stocks are not read as "
+                    "crude stocks -> NEUTRAL for USOIL."
+                )
+        return
+
+    if tq.is_denied_report(text) or tq.is_pure_retraction(text):
+        return
+
+    is_rel, crude_dir, crude_reason, _, printed = resolve_crude_inventory(text)
+    if not is_rel:
+        return
+
+    result.report_kind = ReportKind.ACTUAL
+    if result.importance in (EconomicImportance.LOW, EconomicImportance.MEDIUM):
+        result.importance = EconomicImportance.HIGH
+
+    is_api = is_api_crude_inventory(text)
+    if crude_dir in (Direction.BULLISH, Direction.BEARISH):
+        large_surprise = bool(
+            printed is not None
+            and printed.forecast is not None
+            and abs(float(printed.actual) - float(printed.forecast)) >= 1_500_000.0
+        )
+        if not is_api and (large_surprise or result.importance is EconomicImportance.VERY_HIGH):
+            target_strength = ImpactStrength.VERY_HIGH
+        else:
+            target_strength = ImpactStrength.HIGH
+    else:
+        target_strength = ImpactStrength.LOW
+
+    oil_impact = next((a for a in result.assets if a.asset is Asset.OIL), None)
+    if oil_impact is None:
+        rel = max(0.95, relevance_for(result.category, Asset.OIL, text))
+        result.assets.append(
+            AssetAnalysis(
+                asset=Asset.OIL,
+                direction=crude_dir,
+                strength=target_strength,
+                relevance=rel,
+                persistence=_persistence_from(result.category),
+                reason=crude_reason,
+                transmission=_transmission_for(Asset.OIL, crude_dir),
+            )
+        )
+    else:
+        oil_impact.direction = crude_dir
+        oil_impact.strength = target_strength
+        oil_impact.reason = crude_reason
+        oil_impact.transmission = _transmission_for(Asset.OIL, crude_dir)
+    result.relevance_score = max(
+        result.relevance_score,
+        max((a.relevance for a in result.assets), default=0.0),
+    )
 
 
 def _apply_geopolitical_guards(result: ArticleAnalysis, text: str) -> None:
@@ -529,6 +603,7 @@ def heuristic_analyze(title: str, body: str = "",
     # Task 3: actual-data prints decide direction from the surprise, not the
     # wording (report_kind becomes ACTUAL only when a print was parsed).
     _apply_release_surprise(result, text)
+    _apply_crude_inventory_rules(result, text)
     _apply_geopolitical_guards(result, text)
     _apply_equity_rules(result, text)
     _apply_negation_and_denial_guards(result, text)
@@ -575,8 +650,13 @@ spot bitcoin ETF flows, regulation, exchange hacks or failures, withdrawal \
 freezes, stablecoin depegs, and institutional/retail adoption demand.
 7. OIL (USOIL) reacts ONLY to:
    - Oil supply & balance: OPEC/OPEC+ output cuts or hikes, EIA/API crude \
-inventory draws or builds, refinery/pipeline/field outages, sanctions or \
-embargoes on oil exports/tankers, and oil demand-growth forecast revisions.
+inventory draws or builds (score SIGNED actual vs forecast: actual ABOVE \
+forecast is BEARISH, actual BELOW forecast is BULLISH, negative numbers are \
+draws; actual EQUALS forecast or NO forecast -> NEUTRAL, NEVER use Previous as \
+forecast; if no numbers appear, score bigger/smaller-than-expected crude draw \
+or build; NEVER read gasoline or distillate stocks as crude stocks), \
+refinery/pipeline/field outages, sanctions or embargoes on oil exports/tankers, \
+and oil demand-growth forecast revisions.
    - Geopolitics ONLY when crude production, energy/oil infrastructure, or \
 oil/commercial shipping is explicitly threatened (e.g. Strait of Hormuz, \
 Red Sea/Suez, tankers, pipelines, refineries, oil fields) -> BULLISH on \
@@ -804,6 +884,7 @@ async def llm_analyze(title: str, body: str = "",
         # Task 3: the surprise decides direction for actual-data reports,
         # whichever engine produced the candidate directions.
         _apply_release_surprise(result, f"{title} {body}")
+        _apply_crude_inventory_rules(result, f"{title} {body}")
         _apply_geopolitical_guards(result, f"{title} {body}")
         _apply_equity_rules(result, f"{title} {body}")
         _apply_negation_and_denial_guards(result, f"{title} {body}")

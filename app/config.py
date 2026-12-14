@@ -330,7 +330,10 @@ class Settings(BaseSettings):
         "industrial production=0.4,retail sales=0.5,"      # [ESTIMATE] TODO(verify-std)
         # --- rates and FX ---
         "treasury yield=0.15,bond yield=0.15,10-year=0.15,"  # [RULE-OF-THUMB] ~15bp
-        "dxy=0.4"                                  # [RULE-OF-THUMB] DXY index points
+        "dxy=0.4,"                                 # [RULE-OF-THUMB] DXY index points
+        # --- crude inventories (millions of barrels) ---
+        "crude oil inventories=2.5,crude inventories=2.5,crude stocks=2.5,"
+        "eia crude=2.5,api crude=2.5"
     )
     # A high-impact release this soon makes any standing bias unreliable.
     event_risk_lookahead_minutes: int = 45
