@@ -1017,8 +1017,28 @@ def _signal_weight(s: WeightedSignal, now: datetime | None) -> float:
         # Separate earnings, flow, and nonzero non-earnings/non-flow events
         has_earnings = any(et.value in earnings_event_types for et in detected)
         has_flow = any(et.value in flow_event_types for et in detected)
-        if has_earnings or has_flow or (s.asset is Asset.EQUITY and s.category is NewsCategory.GEOPOLITICS):
-            # earnings/flow or EQUITY geopolitics (already discounted once via EQUITY_RELEVANCE)
+        has_geo_event = any(
+            et in (EventType.GEOPOLITICAL_RISK, EventType.GEOPOLITICAL_DEESCALATION)
+            for et in detected
+        )
+        has_non_geo_equity = any(
+            et not in (
+                EventType.GENERAL_MACRO,
+                EventType.GEOPOLITICAL_RISK,
+                EventType.GEOPOLITICAL_DEESCALATION,
+            )
+            and transmission(et, Asset.EQUITY).sign != 0
+            for et in detected
+        )
+        has_equity_geo = (
+            s.asset is Asset.EQUITY
+            and (
+                s.category is NewsCategory.GEOPOLITICS
+                or (has_geo_event and not has_non_geo_equity)
+            )
+        )
+        if has_earnings or has_flow or has_equity_geo:
+            # earnings/flow or EQUITY geopolitics (discount geopolitics once only)
             asset_sensitivity = 1.0
         else:
             # Look at nonzero events only (sign != 0)

@@ -66,7 +66,11 @@ def test_rising_yields_is_bearish_for_all_three():
 
 def test_strong_usd_is_bearish_metals_and_btc():
     for asset in Asset:
-        want = Direction.NEUTRAL if asset is Asset.OIL else Direction.BEARISH
+        want = (
+            Direction.NEUTRAL
+            if asset in (Asset.OIL, Asset.EQUITY)
+            else Direction.BEARISH
+        )
         assert tm.direction_for(tm.EventType.STRONG_USD, asset) is want
 def test_geopolitical_risk_is_bullish_gold_and_mildly_silver():
     gold = tm.transmission(tm.EventType.GEOPOLITICAL_RISK, Asset.GOLD)

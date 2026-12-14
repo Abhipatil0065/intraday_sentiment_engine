@@ -673,6 +673,8 @@ def build_payload(session) -> dict:
             except Exception as exc:  # noqa: BLE001 - dashboard never breaks
                 log.debug("equity card session refresh failed: %s", exc)
                 equity = pipeline.current_equity_card() or equity
+    from app.analysis.equity_card import build_all_equity_cards
+    equity_regions = build_all_equity_cards(pipeline.current_equity_signals(), now=T.now_utc())
     fb = pipeline.compute_llm_fallback_metrics(session)
     return {
         "date": T.now_market().strftime("%Y-%m-%d"),
@@ -683,6 +685,7 @@ def build_payload(session) -> dict:
         "previous_session": previous_session().value,
         "next_session": next_session().value,
         "equity": equity,
+        "equity_regions": equity_regions,
         "equity_title": equity.get("title", equity_title(equity_session())),
         "equity_region": equity.get("region", equity_session().value),
         "regime": (regime.regime.value if regime else MarketRegime.MIXED.value),

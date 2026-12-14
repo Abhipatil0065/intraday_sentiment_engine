@@ -28,6 +28,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
+import re
 
 from app.analysis.cue_rules import detect_direction
 from app.analysis.display import to_display
@@ -54,7 +56,14 @@ from app.market.session_detector import (
     equity_session,
     equity_title,
 )
-from app.models.enums import Asset, Direction, NewsCategory, ReportKind
+from app.models.enums import (
+    Asset,
+    Direction,
+    EconomicImportance,
+    ImpactStrength,
+    NewsCategory,
+    ReportKind,
+)
 from app.utils import timeutils as T
 
 log = get_logger(__name__)
@@ -106,9 +115,33 @@ def _state_key(region: str) -> str:
     return f"EQUITY:{region}"
 
 
-def _matches_region(text: str, keywords: Sequence[str]) -> bool:
+_US_GENERIC_EARNINGS = frozenset({
+    "earnings", "profit", "revenue", "eps", "guidance",
+})
+
+
+@lru_cache(maxsize=256)
+def _kw_pattern(keyword: str) -> re.Pattern[str]:
+    return re.compile(rf"(?<!\w){re.escape(keyword.lower())}(?!\w)")
+
+
+def _matched_keywords(text: str, keywords: Sequence[str]) -> list[str]:
     lowered = (text or "").lower()
-    return any(k and k in lowered for k in keywords)
+    return [k for k in keywords if k and _kw_pattern(k).search(lowered)]
+
+
+def _matches_region(text: str, keywords: Sequence[str],
+                    session: SessionName | None = None) -> bool:
+    hits = _matched_keywords(text, keywords)
+    if not hits:
+        return False
+    # Generic earnings terms (earnings/profit/revenue/eps/guidance) should not
+    # claim an explicitly European or Asian corporate headline for US EQUITY.
+    if session is SessionName.US and set(hits).issubset(_US_GENERIC_EARNINGS):
+        for other in (SessionName.ASIA, SessionName.EUROPE):
+            if _matched_keywords(text, equity_keywords(other)):
+                return False
+    return True
 
 
 def _aware_utc(dt: datetime | None) -> datetime | None:
@@ -223,7 +256,7 @@ def _collapse_cross_asset(signals: list[WeightedSignal],
     return out
 
 
-# Categories the equity card listens to (Task 7).
+# Categories the equity card listens to (Task 7 + Oil supply shocks).
 EQUITY_CATEGORIES = {
     NewsCategory.EQUITIES,
     NewsCategory.CENTRAL_BANK,
@@ -236,7 +269,62 @@ EQUITY_CATEGORIES = {
     NewsCategory.GEOPOLITICS,
     NewsCategory.RISK_SENTIMENT,
     NewsCategory.BANKING_FINANCIAL_STRESS,
+    NewsCategory.OIL_ENERGY,
 }
+
+# Major global shocks carry over across non-home regions at reduced weight.
+GLOBAL_SHOCK_CARRYOVER = 0.45
+
+_LOCAL_SCOPE_TOKENS = (
+    "ecb", "european central bank", "lagarde", "bank of england", "boe",
+    "bundesbank", "swiss national bank", "snb", "boj", "bank of japan",
+    "rba", "rbi", "pboc", "bank of korea",
+    "dax", "stoxx", "ftse", "cac 40", "cac40", "nikkei", "topix",
+    "hang seng", "hsi", "kospi", "nifty", "sensex", "asx",
+    "s&p 500", "nasdaq", "dow jones", "russell 2000",
+    "apple", "microsoft", "amazon", "nvidia", "google", "meta", "tesla",
+    "asml", "sap", "lvmh", "toyota", "sony", "samsung", "tsmc",
+)
+
+
+def _is_major_global_shock(s: WeightedSignal) -> bool:
+    """True for systemic cross-border shocks that affect all equity regions."""
+    from app.analysis.transmission_map import (
+        EventType,
+        detect_event_types,
+        is_major_geopolitical_escalation,
+        is_routine_battlefield_update,
+        oil_tightness_allowed,
+    )
+
+    title = s.title or ""
+    if is_routine_battlefield_update(title):
+        return False
+
+    severe = (
+        s.importance is EconomicImportance.VERY_HIGH
+        or (s.importance is EconomicImportance.HIGH and s.strength is ImpactStrength.VERY_HIGH)
+    )
+    if not severe:
+        return False
+
+    detected = set(detect_event_types(title, s.category))
+    lowered = title.lower()
+    if EventType.GEOPOLITICAL_RISK in detected and is_major_geopolitical_escalation(title):
+        return True
+    if EventType.GEOPOLITICAL_DEESCALATION in detected:
+        # Cross-border peace/ceasefire moves global risk sentiment, except local CB headlines.
+        if not any(_kw_pattern(k).search(lowered) for k in ("ecb", "boj", "boe", "rba")):
+            return True
+    if EventType.OIL_SUPPLY_TIGHTNESS in detected and oil_tightness_allowed(lowered):
+        return True
+    if EventType.BANKING_STRESS in detected:
+        return True
+    if EventType.RECESSION_CUT in detected:
+        return True
+    if EventType.RISK_OFF in detected and not any(_kw_pattern(k).search(lowered) for k in _LOCAL_SCOPE_TOKENS):
+        return True
+    return False
 
 
 def _equity_relevance(category: NewsCategory) -> float:
@@ -246,23 +334,42 @@ def _equity_relevance(category: NewsCategory) -> float:
 
 def region_signals(signals: Sequence[WeightedSignal],
                    session: SessionName) -> list[WeightedSignal]:
-    """Equity-relevant signals whose headline matches this region's keywords."""
+    """Equity signals matching this region (full weight) or global shocks (reduced weight)."""
     keywords = equity_keywords(session)
     if not keywords:
         return []
+    native_keys = {
+        ((s.title or "").strip().lower(), s.event_key or "")
+        for s in signals
+        if s.asset is Asset.EQUITY
+    }
     out = []
     for s in signals:
         if s.category not in EQUITY_CATEGORIES:
             continue
-        if _matches_region(s.title, keywords):
-            # Apply equity card's own relevance, but preserve 0.0 for suppressed signals
+        title_key = ((s.title or "").strip().lower(), s.event_key or "")
+        if s.asset is not Asset.EQUITY and title_key in native_keys:
+            continue
+        direct = _matches_region(s.title, keywords, session=session)
+        global_shock = False if direct else _is_major_global_shock(s)
+        if direct or global_shock:
+            # Regional news keeps full category relevance; global shocks carry over
+            # to non-matching regions at reduced weight. Preserve 0.0 for suppressed items.
             equity_rel = _equity_relevance(s.category)
+            if global_shock:
+                equity_rel *= GLOBAL_SHOCK_CARRYOVER
             if s.relevance == 0.0:
                 equity_rel = 0.0
+            direction = s.direction
+            if global_shock and s.asset is not Asset.EQUITY:
+                from app.analysis.transmission_map import resolve as resolve_tm
+                resolved = resolve_tm(s.title, s.category)[Asset.EQUITY]
+                if resolved.direction is not Direction.NEUTRAL:
+                    direction = resolved.direction
             out.append(WeightedSignal(
                 asset=Asset.EQUITY,  # proxy asset for scoring engine
                 title=s.title,
-                direction=s.direction,
+                direction=direction,
                 strength=s.strength,
                 importance=s.importance,
                 published_at=s.published_at,
@@ -284,6 +391,7 @@ def region_signals(signals: Sequence[WeightedSignal],
                 # the signal it copies, so an off-window headline admitted this
                 # morning is not aged out of the equity card.
                 age_reference_utc=getattr(s, "age_reference_utc", None),
+                market_label=getattr(s, "market_label", ""),
             ))
     return out
 
@@ -320,6 +428,11 @@ def build_equity_card(all_signals: Sequence[WeightedSignal],
     active = session or equity_session()
     if active is SessionName.OFF_HOURS:
         active = equity_session()
+    native_keys = {
+        ((s.title or "").strip().lower(), s.event_key or "")
+        for s in all_signals
+        if s.asset is Asset.EQUITY
+    }
     matched = region_signals(all_signals, active)
     if not matched:
         return neutral_card(active, now=now)
@@ -330,6 +443,7 @@ def build_equity_card(all_signals: Sequence[WeightedSignal],
         # card's OWN direction column (equity_direction) - hot inflation/yields
         # bearish, strong growth/jobs/PMI bullish, higher unemployment/claims
         # bearish - never with the metals/bitcoin column the asset cards use.
+        title_key = ((s.title or "").strip().lower(), s.event_key or "")
         if s.report_kind is ReportKind.ACTUAL:
             text = f"{s.title} {s.reason or ''}"
             prints = parse_all(text)
@@ -339,14 +453,12 @@ def build_equity_card(all_signals: Sequence[WeightedSignal],
                     use_equity_column=True, text=text)
             else:
                 direction = s.direction
+        elif title_key in native_keys:
+            # First-class Asset.EQUITY signals already resolved all rules
+            # (jobs=MIXED, recession cuts=BEARISH, USD/oil glut=NEUTRAL).
+            direction = s.direction
         else:
-            # For non-ACTUAL signals, re-derive an equity-specific direction
-            # from headline cues: metals and equities can disagree (e.g.
-            # geopolitical safe-haven is bullish for gold but bearish for
-            # equities; strong NFP is bearish for gold but bullish for
-            # equities). If the cues return NEUTRAL or MIXED (no clear
-            # directional signal in the headline), fall back to the signal's
-            # own direction as a sensible default.
+            # Legacy proxy copy without native Asset.EQUITY row: apply equity cues.
             equity_dir = detect_direction(s.title, equity=True)
             if equity_dir in (Direction.NEUTRAL, Direction.MIXED):
                 direction = s.direction
@@ -363,7 +475,8 @@ def build_equity_card(all_signals: Sequence[WeightedSignal],
             reason=s.reason, transmission=s.transmission,
             report_kind=s.report_kind, mode=s.mode,
             surprise_weight=s.surprise_weight,
-            age_reference_utc=getattr(s, "age_reference_utc", None)))
+            age_reference_utc=getattr(s, "age_reference_utc", None),
+            market_label=getattr(s, "market_label", "")))
     # One story, one vote: drop the per-asset copies of the same headline
     # BEFORE scoring, otherwise a macro story that routed to gold, silver and
     # bitcoin at ingest is counted (and displayed) once per impact row.
@@ -448,3 +561,12 @@ def to_payload(card: EquityCardResult) -> dict:
         tie_break=(card.bias == "NEUTRAL" or abs(float(card.raw_score)) < EPS),
     )
     return result
+
+
+def build_all_equity_cards(all_signals: Sequence[WeightedSignal],
+                           now: datetime | None = None) -> dict[str, dict]:
+    """Build regional equity payloads for US, EUROPE, and ASIA from one pass."""
+    return {
+        sess.value: to_payload(build_equity_card(all_signals, now=now, session=sess))
+        for sess in (SessionName.US, SessionName.EUROPE, SessionName.ASIA)
+    }

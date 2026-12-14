@@ -89,6 +89,44 @@ def _apply_market_status_labels(result: ArticleAnalysis,
         impact.market_label = T.market_status_label(impact.asset, published_at)
 
 
+def _apply_equity_rules(result: ArticleAnalysis, text: str) -> None:
+    """Enforce Equities (US/EU/Asia) transmission rules on BOTH keyword & LLM paths."""
+    from app.analysis.transmission_map import EventType, detect_event_types, transmission
+
+    if not result.assets:
+        return
+    detected = detect_event_types(text, result.category)
+    if EventType.RECESSION_CUT in detected and EventType.DOVISH_POLICY in detected:
+        detected = [e for e in detected if e is not EventType.DOVISH_POLICY]
+
+    eq_events = [e for e in detected if e is not EventType.GENERAL_MACRO]
+    nonzero_eq = [e for e in eq_events if transmission(e, Asset.EQUITY).sign != 0]
+
+    for impact in result.assets:
+        if impact.asset is not Asset.EQUITY:
+            continue
+        if EventType.RECESSION_CUT in eq_events:
+            impact.direction = Direction.BEARISH
+            impact.transmission = _transmission_for(Asset.EQUITY, Direction.BEARISH)
+            impact.reason = "Recession-driven rate cut -> BEARISH for EQUITY."
+        elif eq_events and not nonzero_eq:
+            jobs_only = any(e in (EventType.STRONG_JOBS, EventType.WEAK_JOBS) for e in eq_events)
+            usd_or_glut = any(
+                e in (EventType.STRONG_USD, EventType.WEAK_USD, EventType.OIL_SUPPLY_GLUT)
+                for e in eq_events
+            )
+            if jobs_only and impact.direction is not Direction.MIXED:
+                impact.direction = Direction.MIXED
+                impact.strength = ImpactStrength.MEDIUM
+                impact.transmission = _transmission_for(Asset.EQUITY, Direction.MIXED)
+                impact.reason = "Strong or weak jobs data alone -> MIXED for EQUITY."
+            elif usd_or_glut and not jobs_only and impact.direction is not Direction.NEUTRAL:
+                impact.direction = Direction.NEUTRAL
+                impact.strength = ImpactStrength.LOW
+                impact.transmission = _transmission_for(Asset.EQUITY, Direction.NEUTRAL)
+                impact.reason = "USD move or oil supply glut -> NEUTRAL for EQUITY."
+
+
 @dataclass
 class ArticleAnalysis:
     category: NewsCategory = NewsCategory.OTHER
@@ -412,6 +450,7 @@ def heuristic_analyze(title: str, body: str = "",
     # wording (report_kind becomes ACTUAL only when a print was parsed).
     _apply_release_surprise(result, text)
     _apply_geopolitical_guards(result, text)
+    _apply_equity_rules(result, text)
     _apply_market_status_labels(result, published_at)
 
     result.relevance_score = max((a.relevance for a in result.assets), default=0.0)
@@ -468,7 +507,15 @@ BEARISH when weakening), banking/credit stress (BEARISH), recession shock/cut (B
 central bank policy, Treasury/real yields, CPI/inflation, jobs/NFP, liquidity, \
 or metals/crypto/equity news directly to USOIL (score USOIL as NEUTRAL with \
 magnitude 0.0 if relevant macro context, or omit if unrelated).
-8. ROUTINE WAR / BATTLEFIELD RULE: Routine battlefield updates with NO major \
+8. EQUITIES (EQUITY: US S&P 500/Nasdaq, Europe DAX/STOXX50/FTSE, Asia Nikkei/HSI/Nifty):
+   - Dovish policy, liquidity easing (QE/liquidity injection), falling yields, \
+cool inflation, earnings/guidance beats or raises, de-escalation, risk-on -> BULLISH.
+   - Hawkish policy, liquidity tightening (QT), rising yields, hot inflation, \
+recession-driven rate cuts, earnings/guidance misses or cuts, risk-off, banking \
+stress, major geopolitical escalation, oil supply shocks -> BEARISH.
+   - Strong or weak jobs reports ALONE (without a Fed/inflation/recession catalyst) -> MIXED.
+   - Oil supply gluts/surpluses and USD/DXY moves alone -> NEUTRAL ("magnitude": 0.0).
+9. ROUTINE WAR / BATTLEFIELD RULE: Routine battlefield updates with NO major \
 new escalation and NO direct financial market link (e.g. tactical drone/missile \
 strikes on logistics depots, military-use ships, artillery shelling, ongoing \
 front-line combat, or troop movements) must be scored NEUTRAL ("magnitude": 0.0) \
@@ -476,11 +523,11 @@ across assets or return "assets": []. Major new escalations (wider war, ceasefir
 collapse, nuclear threats, attacks on oil tankers/chokepoints/energy grids, or \
 sovereign sanctions) STILL score. Keep "event_title" canonical per conflict \
 theater so repeated reports on the same fighting can be deduplicated.
-8. Only intraday / day-trading relevance for TODAY. Ignore long-term, monthly \
+10. Only intraday / day-trading relevance for TODAY. Ignore long-term, monthly \
 or yearly implications.
-9. If the item is an unconfirmed rumour, mark verification UNVERIFIED.
-10. Never invent numbers, prices or data not present in the text.
-11. NEWS-ONLY HARD RULE: Do NOT score price moves alone, price ratios (gold/silver \
+11. If the item is an unconfirmed rumour, mark verification UNVERIFIED.
+12. Never invent numbers, prices or data not present in the text.
+13. NEWS-ONLY HARD RULE: Do NOT score price moves alone, price ratios (gold/silver \
 ratio), VIX or Fear & Greed gauges, chart/technical levels (SMA, RSI, VWAP, \
 Fibonacci/Arc, flag patterns, support/resistance), options/futures positioning \
 (0DTE, gamma squeeze, call/put walls, max pain, open interest, funding rates, \
@@ -660,6 +707,7 @@ async def llm_analyze(title: str, body: str = "",
         # whichever engine produced the candidate directions.
         _apply_release_surprise(result, f"{title} {body}")
         _apply_geopolitical_guards(result, f"{title} {body}")
+        _apply_equity_rules(result, f"{title} {body}")
         _apply_market_status_labels(result, published_at)
 
         # Step 2 safeguard: pure price/chart/ratio/VIX/options items with no

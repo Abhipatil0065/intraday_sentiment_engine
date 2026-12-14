@@ -548,7 +548,7 @@ EVENT_SIGNALS: tuple[tuple[EventType, tuple[str, ...], tuple[str, ...]], ...] = 
                                  "raise rates", "higher for longer", "tightening",
                                  "fewer rate cuts",
                                  "rate increase", "lift rates"), ()),
-    (EventType.RECESSION_CUT, ("rate cut", "cut rates", "cuts rates", "dovish",
+    (EventType.RECESSION_CUT, ("rate cut", "rate cuts", "cut rates", "cuts rates", "dovish",
                                "easing", "stimulus"),
      ("recession", "slump", "slowdown", "contraction", "downturn")),
 (EventType.DOVISH_POLICY, ("dovish", "rate cut", "cuts rates", "cut rates",
@@ -785,34 +785,53 @@ EVENT_SIGNALS: tuple[tuple[EventType, tuple[str, ...], tuple[str, ...]], ...] = 
     # an earnings headline is not swallowed by the generic risk-sentiment read.
     # EARNINGS_BEAT / EARNINGS_MISS carry no qualifier: "revenue beats estimates"
     # must fire even when the company name is absent.
-    (EventType.EARNINGS_BEAT, ("earnings beat", "profit beats", "revenue beat",
+    (EventType.EARNINGS_BEAT, ("earnings beat", "beats earnings", "beat earnings",
+                               "profit beats", "revenue beat",
                                "sales beat", "beats estimates", "beat estimate",
                                "beat forecasts", "profit rise", "profit rose",
                                "revenue rose", "sales rise", "strong quarter",
                                "strong quarters", "record profit",
                                "record profits", "earnings beat estimates",
+                               "beats earnings estimates", "beat earnings estimates",
+                               "beats earnings forecasts", "beat earnings forecasts",
+                               "beats profit estimates", "beats revenue estimates",
                                "beats expectations", "beats earnings expectations",
                                "earnings beat", "beats estimates",
                                "tops estimates", "tops forecasts",
                                "beats forecasts"),
      ("earnings", "profit", "revenue", "eps", "quarter", "guidance", "results")),
-    (EventType.EARNINGS_MISS, ("earnings miss", "profit miss", "revenue miss",
+    (EventType.EARNINGS_MISS, ("earnings miss", "misses earnings", "miss earnings",
+                               "profit miss", "revenue miss",
                                "sales miss", "misses estimates", "miss estimate",
                                "miss forecasts", "profit fall", "profit fell",
                                "revenue fell", "sales fell", "weak quarter",
                                "loss", "losses", "narrowed profit",
                                "profit warning", "earnings warning",
                                "cuts outlook", "misses expectations",
+                               "misses earnings estimates", "miss earnings estimates",
+                               "misses earnings forecasts", "miss earnings forecasts",
+                               "misses profit estimates", "misses revenue estimates",
                                "misses estimates", "profit warning", "warns on profit",
                                "misses forecasts", "miss forecasts",
                                "misses estimates", "miss estimates"),
      ("earnings", "profit", "revenue", "eps", "quarter", "guidance", "results")),
     (EventType.GUIDANCE_RAISED, ("raises guidance", "lifts guidance",
+                                 "raises full-year guidance", "raises annual guidance",
+                                 "raises revenue guidance", "raises full-year revenue guidance",
+                                 "raises profit guidance", "raises earnings guidance",
+                                 "raises capex guidance", "raises sales guidance",
+                                 "lifts full-year guidance", "lifts annual guidance",
                                  "guidance raised", "guidance increase",
                                  "outlook raised", "outlook improved",
                                  "raises outlook", "raises forecast",
                                  "forecast raised"), ()),
     (EventType.GUIDANCE_CUT, ("cuts guidance", "lowers guidance",
+                              "cuts full-year guidance", "cuts annual guidance",
+                              "cuts revenue guidance", "cuts full-year revenue guidance",
+                              "cuts profit guidance", "cuts earnings guidance",
+                              "cuts capex guidance", "cuts sales guidance",
+                              "lowers full-year guidance", "lowers annual guidance",
+                              "lowers revenue guidance",
                               "guidance cut", "guidance lowered",
                               "outlook cut", "outlook lowered",
                               "lowers outlook", "lowers forecast",
@@ -931,8 +950,8 @@ EVENT_SIGNALS: tuple[tuple[EventType, tuple[str, ...], tuple[str, ...]], ...] = 
       "balance sheet runoff begins", "balance sheet begins to expand",
       "expansion of the balance sheet", "expand the balance sheet",
       "net liquidity injection", "inject liquidity", "injecting liquidity",
-      "adds liquidity", "add liquidity", "loose monetary policy",
-      "monetary easing", "easing cycle", "easing path"), ()),
+      "adds liquidity", "add liquidity", "liquidity easing", "liquidity boost",
+      "loose monetary policy", "monetary easing", "easing cycle", "easing path"), ()),
     # TIGHTENING = draining liquidity: QT, runoff, TGA build, reserve decline.
     # Bearish BTC. Ordered BEFORE LIQUIDITY_EASING so "balance sheet runoff"
     # cannot be misread as expansion.
@@ -1348,6 +1367,13 @@ def resolve(text: str, category: NewsCategory,
         event_types = [e for e in event_types
                        if e is not EventType.GEOPOLITICAL_DEESCALATION]
 
+    # Recession-driven cuts supersede ordinary dovish cuts so they stay bearish
+    # equities / oil while preserving safe-haven gold demand.
+    if (EventType.RECESSION_CUT in event_types
+            and EventType.DOVISH_POLICY in event_types):
+        event_types = [e for e in event_types
+                       if e is not EventType.DOVISH_POLICY]
+
     # NEWS-ONLY bias (Task 2): the price-action flag no longer damps the
     # scale. Field `priced_in` stays on the schema but is a constant False
     # and never enters any weight/score math.
@@ -1393,6 +1419,10 @@ def resolve(text: str, category: NewsCategory,
                     continue
                 if event_type is EventType.OIL_SUPPLY_TIGHTNESS and not oil_tightness_allowed(lowered):
                     continue
+            if (asset is Asset.EQUITY
+                    and event_type is EventType.OIL_SUPPLY_TIGHTNESS
+                    and not oil_tightness_allowed(lowered)):
+                continue
             if (asset in (Asset.GOLD, Asset.SILVER)
                     and event_type is EventType.GEOPOLITICAL_RISK
                     and not allows_precious_metal_geopolitics(lowered)):
@@ -1410,8 +1440,23 @@ def resolve(text: str, category: NewsCategory,
                     sign = flow_sign
                 else:
                     continue  # a flow with no direction is not a signal
-            # Earlier (more specific) mechanisms weigh more.
-            specificity = 1.0 / (1.0 + 0.5 * index)
+            # Earlier (more specific) mechanisms weigh more, except opposing
+            # earnings/guidance halves which carry equal weight so a beat+miss
+            # headline resolves honestly to MIXED.
+            eff_index = index
+            if event_type in (EventType.EARNINGS_BEAT, EventType.EARNINGS_MISS):
+                if EventType.EARNINGS_BEAT in event_types and EventType.EARNINGS_MISS in event_types:
+                    eff_index = min(
+                        event_types.index(EventType.EARNINGS_BEAT),
+                        event_types.index(EventType.EARNINGS_MISS),
+                    )
+            elif event_type in (EventType.GUIDANCE_RAISED, EventType.GUIDANCE_CUT):
+                if EventType.GUIDANCE_RAISED in event_types and EventType.GUIDANCE_CUT in event_types:
+                    eff_index = min(
+                        event_types.index(EventType.GUIDANCE_RAISED),
+                        event_types.index(EventType.GUIDANCE_CUT),
+                    )
+            specificity = 1.0 / (1.0 + 0.5 * eff_index)
             # Task 6: apply per-asset driver rank weight (top driver = 1.0).
             driver_rank = DRIVER_RANKINGS.get(asset.name, {}).get(event_type.value, 0.3)
             contribution = sign * entry.magnitude * scale * specificity * driver_rank

@@ -144,10 +144,12 @@ EQUITY_SESSION_MAP: dict[SessionName, dict[str, object]] = {
         "title": "ASIA EQUITY",
         "symbol": "NIKKEI / HSI",
         "keywords": [
-            "nikkei", "topix", "japan", "boj", "bank of japan",
-            "hang seng", "hsi", "shanghai", "sse", "csi 300", "china",
-            "kospi", "korea", "asian shares", "asia-pacific", "nifty",
-            "sensex", "india", "asx", "australia", "rba",
+            "nikkei", "topix", "japan", "japanese", "boj", "bank of japan",
+            "hang seng", "hsi", "shanghai", "sse", "csi 300", "china", "chinese",
+            "pboc", "people's bank of china", "kospi", "korea", "bank of korea",
+            "asian shares", "asia-pacific", "nifty", "sensex", "india", "rbi",
+            "asx", "australia", "rba", "taiex", "taiwan", "tsmc", "toyota",
+            "sony", "samsung", "alibaba", "tencent", "hkex",
         ],
     },
     SessionName.EUROPE: {
@@ -155,8 +157,11 @@ EQUITY_SESSION_MAP: dict[SessionName, dict[str, object]] = {
         "symbol": "DAX / STOXX50",
         "keywords": [
             "dax", "stoxx", "ftse", "cac 40", "cac40", "euro stoxx",
-            "european shares", "europe", "ecb", "european central bank",
-            "bank of england", "boe", "bundesbank",
+            "european shares", "europe", "eurozone", "euro area", "ecb",
+            "european central bank", "lagarde", "bank of england", "boe",
+            "bundesbank", "swiss national bank", "snb", "united kingdom",
+            "u.k.", "london", "germany", "german", "france", "french",
+            "asml", "sap", "lvmh", "astrazeneca", "shell",
         ],
     },
     SessionName.US: {
@@ -164,8 +169,8 @@ EQUITY_SESSION_MAP: dict[SessionName, dict[str, object]] = {
         "symbol": "SPX / NDX",
         "keywords": [
             "s&p", "s&p 500", "spx", "nasdaq", "ndx", "dow jones", "dow",
-            "nyse", "wall street", "us stocks", "fed", "federal reserve",
-            "fomc", "treasury", "russell 2000",
+            "nyse", "wall street", "us stocks", "u.s.", "us economy", "fed",
+            "federal reserve", "fomc", "treasury", "russell 2000",
             "earnings", "apple", "microsoft", "amazon", "nvidia", "google",
             "meta", "tesla", "profit", "revenue", "eps", "guidance",
         ],
