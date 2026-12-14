@@ -1064,6 +1064,7 @@ function renderFeed(items){
     return '<div class="item"><div class="ihead">'
       +'<span class="time">'+esc(it.display_time)+'</span>'
       +'<span class="ttl">'+esc(it.title)+'</span>'
+      +(it.disputed?'<span class="tag MEDIUM">disputed</span>':'')
       +'<span class="tag '+esc(String(it.importance).toUpperCase())+'">'
       +esc(it.importance)+'</span>'
       +'<span class="tag">'+esc(it.source)+'</span>'

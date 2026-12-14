@@ -747,7 +747,9 @@ EVENT_SIGNALS: tuple[tuple[EventType, tuple[str, ...], tuple[str, ...]], ...] = 
     (EventType.OIL_SUPPLY_TIGHTNESS,
      ("opec cuts", "opec+ cuts", "cuts output", "output cut", "production cut",
       "supply cut", "supply disruption", "supply shock", "force majeure",
-      "pipeline shutdown", "refinery fire", "refinery outage", "field outage",
+      "pipeline shutdown", "pipeline sabotage", "pipeline attack",
+      "refinery fire", "refinery attack", "refinery outage", "field outage",
+      "cut oil exports", "halted oil exports", "disrupted oil exports",
       "strait of hormuz", "hormuz", "suez", "shipping attack", "tanker attack",
       "blockade", "naval blockade", "oil blockade", "shipping blockade",
       "tanker blockade", "oil embargo", "sanctions on oil", "crude stocks fell",
@@ -1272,11 +1274,12 @@ def detect_event_types(text: str, category: NewsCategory) -> list:
         detect_reversed_expectations,
         is_denied_report,
         is_pure_price_derived,
+        is_pure_retraction,
         neutralise_on_negation,
         strip_fx_pair_quotes,
     )
 
-    if is_denied_report(text or ""):
+    if is_denied_report(text or "") or is_pure_retraction(text or ""):
         return [EventType.GENERAL_MACRO]
 
     text_for_cues, reversed_names = detect_reversed_expectations(text or "")
@@ -1372,10 +1375,10 @@ def resolve(text: str, category: NewsCategory,
     DRIVER_RANKINGS in config) scales the contribution - top driver = 1.0,
     second = 0.9, etc. Applied ONCE in the weight path.
     """
-    from app.analysis.text_quality import is_denied_report, neutralise_on_negation
+    from app.analysis.text_quality import is_denied_report, is_pure_retraction, neutralise_on_negation
     from app.config import DRIVER_RANKINGS
 
-    if is_denied_report(text or ""):
+    if is_denied_report(text or "") or is_pure_retraction(text or ""):
         return {
             asset: ResolvedImpact(
                 asset,

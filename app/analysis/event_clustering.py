@@ -659,7 +659,8 @@ _CORRECTION_RETRACTION_RE = re.compile(
     r"(?:^\s*(?:corrected|correction|retracted|retraction|withdrawn|erratum|"
     r"corrigendum|clarification|killed|fix)\s*[:\-])|"
     r"\b(?:retracts?|retracted|retracting|withdraws?|withdrawn|withdrawing|"
-    r"rescinds?|rescinded|revises?\s+earlier|corrects?\s+earlier)\b|"
+    r"rescinds?|rescinded|revises?\s+earlier|corrects?\s+earlier|"
+    r"pulls?\s+(?:earlier\s+)?(?:report|claim|story))\b|"
     r"\bearlier\s+(?:report|headline|story|item|post|tweet)\b[^.;]{0,50}?\b"
     r"(?:wrong|erroneous|incorrect|inaccurate|withdrawn|retracted|compromised|hacked)\b",
     re.IGNORECASE,
@@ -671,7 +672,8 @@ _CORRECTION_BOILERPLATE = frozenset({
     "clarification", "earlier", "previous", "headline", "story", "item",
     "report", "reports", "revises", "revised", "instead", "erroneous",
     "incorrect", "wrong", "update", "updated", "rescinded", "rescinds",
-    "compromised", "account", "unchanged",
+    "compromised", "account", "unchanged", "claim", "claims", "denies",
+    "denied", "deny", "confirms", "confirmed", "confirm", "officials",
 })
 
 
@@ -692,6 +694,25 @@ def _aware_utc(dt: datetime | None) -> datetime:
     return dt.astimezone(timezone.utc)
 
 
+def _titles_match_story(
+    a_tokens: set[str],
+    a_ents: set[str],
+    a_key: str,
+    b_tokens: set[str],
+    b_ents: set[str],
+    b_key: str,
+) -> bool:
+    if a_key and b_key and a_key == b_key:
+        return True
+    if not a_tokens or not b_tokens:
+        return False
+    overlap = a_tokens & b_tokens
+    if len(overlap) < 2:
+        return False
+    contain = len(overlap) / max(1, min(len(a_tokens), len(b_tokens)))
+    return contain >= 0.35 or (bool(a_ents & b_ents) and len(overlap) >= 2)
+
+
 def _correction_matches_original(
     c_tokens: set[str],
     c_ents: set[str],
@@ -702,18 +723,12 @@ def _correction_matches_original(
     o_ts = _aware_utc(getattr(o, "published_at", None))
     if c_ts < o_ts:
         return False
-    o_key = _event_identity(o)
-    if c_key and o_key and c_key == o_key:
-        return True
-    o_tokens = _correction_tokens(getattr(o, "title", ""))
-    o_ents = extract_entities(getattr(o, "title", ""))
-    if not c_tokens or not o_tokens:
-        return False
-    overlap = c_tokens & o_tokens
-    if len(overlap) < 2:
-        return False
-    contain = len(overlap) / max(1, min(len(c_tokens), len(o_tokens)))
-    return contain >= 0.35 or (bool(c_ents & o_ents) and len(overlap) >= 2)
+    return _titles_match_story(
+        c_tokens, c_ents, c_key,
+        _correction_tokens(getattr(o, "title", "")),
+        extract_entities(getattr(o, "title", "")),
+        _event_identity(o),
+    )
 
 
 def supersede_corrected_signals(
@@ -721,19 +736,35 @@ def supersede_corrected_signals(
     extra_retractions: Sequence[tuple[str, datetime | None, str]] = (),
 ) -> list[WeightedSignal]:
     """
-    Replace older original signals superseded by a newer correction or retraction.
+    Replace older original signals superseded by a newer correction/retraction,
+    and promote disputed reports when a newer confirmed report corroborates them.
 
-    Matches across all assets for the retracted/corrected story so an erroneous
-    headline is removed even on assets where the retraction itself is NEUTRAL.
+    Matches across all assets for the retracted/corrected/confirmed story so an
+    erroneous or stale disputed copy is replaced cleanly.
     """
     if not signals:
         return []
 
+    from app.analysis.cue_rules import detect_verification
+    from app.analysis.text_quality import is_disputed_event
+    from app.models.enums import Verification
+
     descriptors: list[tuple[set[str], set[str], str, datetime]] = []
+    confirmations: list[tuple[set[str], set[str], str, datetime]] = []
     for s in signals:
         title = getattr(s, "title", "") or ""
         if is_correction_or_retraction(title):
             descriptors.append((
+                _correction_tokens(title),
+                extract_entities(title),
+                _event_identity(s),
+                _aware_utc(getattr(s, "published_at", None)),
+            ))
+        elif (
+            not is_disputed_event(title)
+            and detect_verification(title) is Verification.CONFIRMED
+        ):
+            confirmations.append((
                 _correction_tokens(title),
                 extract_entities(title),
                 _event_identity(s),
@@ -748,7 +779,7 @@ def supersede_corrected_signals(
                 _aware_utc(r_dt),
             ))
 
-    if not descriptors:
+    if not descriptors and not confirmations:
         return list(signals)
 
     kept: list[WeightedSignal] = []
@@ -763,5 +794,56 @@ def supersede_corrected_signals(
         ):
             log.debug("Superseded original signal %r by correction/retraction", title[:80])
             continue
+        if is_disputed_event(title) and any(
+            _correction_matches_original(cf_toks, cf_ents, cf_key, cf_ts, s)
+            for cf_toks, cf_ents, cf_key, cf_ts in confirmations
+        ):
+            log.debug("Replaced disputed signal %r with newer confirmed report", title[:80])
+            continue
         kept.append(s)
     return kept
+
+
+def article_retracted_or_confirmed_map(
+    articles: Sequence,
+) -> tuple[set[int], set[int]]:
+    """Return ``(retracted_ids, confirmed_disputed_ids)`` for feed display."""
+    from app.analysis.cue_rules import detect_verification
+    from app.analysis.text_quality import is_disputed_event
+    from app.models.enums import Verification
+
+    retractions: list[tuple[set[str], set[str], str, datetime]] = []
+    confirmations: list[tuple[set[str], set[str], str, datetime]] = []
+    for row in articles:
+        title = getattr(row, "title", "") or ""
+        ev_links = getattr(row, "event_links", None) or ()
+        ev_key = ev_links[0].event.event_key if ev_links and ev_links[0].event else ""
+        ts = _aware_utc(getattr(row, "published_at_utc", None))
+        if is_correction_or_retraction(title):
+            retractions.append((_correction_tokens(title), extract_entities(title), ev_key, ts))
+        elif not is_disputed_event(title) and detect_verification(title) is Verification.CONFIRMED:
+            confirmations.append((_correction_tokens(title), extract_entities(title), ev_key, ts))
+
+    retracted_ids: set[int] = set()
+    confirmed_ids: set[int] = set()
+    for row in articles:
+        title = getattr(row, "title", "") or ""
+        rid = getattr(row, "id", None)
+        if rid is None or is_correction_or_retraction(title):
+            continue
+        ev_links = getattr(row, "event_links", None) or ()
+        ev_key = ev_links[0].event.event_key if ev_links and ev_links[0].event else ""
+        ts = _aware_utc(getattr(row, "published_at_utc", None))
+        toks = _correction_tokens(title)
+        ents = extract_entities(title)
+        if any(
+            r_ts >= ts and _titles_match_story(r_toks, r_ents, r_key, toks, ents, ev_key)
+            for r_toks, r_ents, r_key, r_ts in retractions
+        ):
+            retracted_ids.add(rid)
+        elif is_disputed_event(title) and any(
+            c_ts >= ts and _titles_match_story(c_toks, c_ents, c_key, toks, ents, ev_key)
+            for c_toks, c_ents, c_key, c_ts in confirmations
+        ):
+            confirmed_ids.add(rid)
+    return retracted_ids, confirmed_ids

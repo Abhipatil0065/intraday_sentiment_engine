@@ -394,6 +394,49 @@ def _apply_negation_and_denial_guards(result: ArticleAnalysis, text: str) -> Non
     if detect_verification(text) is Verification.UNVERIFIED:
         result.verification = Verification.UNVERIFIED
 
+    if tq.is_pure_retraction(text):
+        result.verification = Verification.UNVERIFIED
+        for impact in result.assets:
+            if impact.direction is not Direction.NEUTRAL:
+                impact.direction = Direction.NEUTRAL
+                impact.strength = ImpactStrength.LOW
+                impact.transmission = _transmission_for(impact.asset, Direction.NEUTRAL)
+                impact.reason = f"Retracted report -> NEUTRAL for {impact.asset.value}."
+        return
+
+    if tq.is_disputed_event(text):
+        result.verification = Verification.UNVERIFIED
+        has_dir = any(
+            impact.direction in (Direction.BULLISH, Direction.BEARISH)
+            for impact in result.assets
+        )
+        if not has_dir:
+            resolved = resolve_tm(text, result.category)
+            by_asset = {a.asset: a for a in result.assets}
+            for asset in relevant_assets(result.category, text):
+                imp_tm = resolved.get(asset)
+                if imp_tm is None or imp_tm.direction not in (Direction.BULLISH, Direction.BEARISH):
+                    continue
+                if asset in by_asset:
+                    target = by_asset[asset]
+                    target.direction = imp_tm.direction
+                    target.strength = ImpactStrength.HIGH if target.strength is ImpactStrength.LOW else target.strength
+                    target.transmission = _transmission_for(asset, imp_tm.direction)
+                    target.reason = f"Disputed attack/disruption claim -> low-weight {imp_tm.direction.value} for {asset.value}."
+                else:
+                    result.assets.append(
+                        AssetAnalysis(
+                            asset=asset,
+                            direction=imp_tm.direction,
+                            strength=ImpactStrength.HIGH,
+                            relevance=relevance_for(result.category, asset, text),
+                            persistence=_persistence_from(result.category),
+                            reason=f"Disputed attack/disruption claim -> low-weight {imp_tm.direction.value} for {asset.value}.",
+                            transmission=_transmission_for(asset, imp_tm.direction),
+                        )
+                    )
+        return
+
     if tq.is_denied_report(text):
         result.verification = Verification.UNVERIFIED
         for impact in result.assets:
@@ -569,11 +612,16 @@ or yearly implications.
      "ceasefire talks collapse" -> GEOPOLITICAL RISK = BULLISH gold/silver/oil if
      energy threatened, BEARISH equity; "stimulus hopes fade" -> BEARISH silver/oil/equity;
      "OPEC cut deal collapses" -> BEARISH USOIL; "ETF approval hopes fade" -> BEARISH BTC).
-   - Explicitly denied rumours or false/refuted reports ("Fed denies report...",
-     "US denies any ships hit", "denies rumour", "refutes claim"): score NEUTRAL
-     (magnitude 0.0) for all mentioned assets.
-   - Corrections or retractions ("CORRECTED:", "CORRECTION:", "RETRACTED:"): judge
-     only the corrected or retracted reality (NEUTRAL if retracted/withdrawn).
+   - Self-denials (a party denying its own plan or a rumour about itself, e.g.
+     "Fed denies emergency cut report", "OPEC denies output cut rumour",
+     "Binance denies withdrawal freeze"): score NEUTRAL (magnitude 0.0).
+   - Disputed attacks or supply disruptions (one side reports an attack or
+     supply disruption that another side denies, e.g. "Iran says mines hit five
+     tankers in Strait of Hormuz, US denies any ships hit"): set verification
+     to "UNVERIFIED" and still score the reported attack/disruption
+     directionally at low weight (not zero/NEUTRAL).
+   - Corrections or retractions ("CORRECTED:", "CORRECTION:", "RETRACTED:",
+     "withdraws claim"): judge the corrected state, or NEUTRAL if withdrawn.
    - Rumours and hedged modal items ("may", "could", "might", "reportedly",
      "sources say", "rumour") MUST set verification to "UNVERIFIED".
 12. Never invent numbers, prices or data not present in the text.

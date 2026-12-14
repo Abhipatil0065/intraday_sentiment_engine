@@ -132,14 +132,13 @@ def test_ceasefire_collapse_never_emits_deescalation():
 
 
 # ---------------------------------------------------------------------------
-# 2. Denied rumours and reports -> NEUTRAL across all 5 assets (keyword + LLM)
+# 2. Self-denials (party denying its own plan or a rumour about itself) -> NEUTRAL
 # ---------------------------------------------------------------------------
 @pytest.mark.parametrize(
     "headline",
     [
-        # Real headline from live DB (news_article id 68996 / 69244):
-        "Iran says mines hit five tankers in Strait of Hormuz, US denies any ships hit - Reuters",
         "Fed denies report it plans emergency rate cut",
+        "Fed officials deny report they are considering an emergency inter-meeting cut",
         "OPEC denies rumour of emergency crude output cut",
         "Binance denies report of customer withdrawal freeze",
         "Treasury refutes rumour of major US bank collapse",
@@ -149,6 +148,8 @@ def test_ceasefire_collapse_never_emits_deescalation():
 def test_denied_rumour_or_report_is_neutral_everywhere_keyword_and_llm(
     headline: str, monkeypatch
 ):
+    assert tq.is_disputed_event(headline) is False
+    assert tq.is_denied_report(headline) is True
     # Keyword path
     assert detect_direction(headline) is Direction.NEUTRAL
     for asset in Asset:
@@ -393,3 +394,212 @@ def test_real_db_may_headline_is_unverified_and_month_may_stays_confirmed():
     assert detect_verification("Trump on Iran war: we may go offensive") is Verification.UNVERIFIED
     # Month "May" remains CONFIRMED:
     assert detect_verification("May CPI rises to 3.4%") is Verification.CONFIRMED
+
+
+# ---------------------------------------------------------------------------
+# 5. Disputed attacks / supply disruptions: UNVERIFIED, low weight (not zero),
+#    marked 'disputed' on headlines; confirm promotes, retract removes.
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "headline",
+    [
+        # Real headline from live DB (news_article id 68996 / 69244):
+        "Iran says mines hit five tankers in Strait of Hormuz, US denies any ships hit - Reuters",
+        "Houthi rebels claim drone strike hit Red Sea oil tanker; US Navy denies attack",
+        "US denies Iranian claim that mines hit commercial tankers in Strait of Hormuz",
+        "Armed group claims pipeline sabotage cut oil exports, state oil firm denies disruption",
+    ],
+)
+def test_disputed_attack_or_disruption_is_unverified_and_low_weight_not_zero(
+    headline: str, monkeypatch
+):
+    assert tq.is_disputed_event(headline) is True
+    assert tq.is_denied_report(headline) is False
+    assert detect_verification(headline) is Verification.UNVERIFIED
+
+    # Keyword path scores USOIL BULLISH (not NEUTRAL)
+    assert _kw_dir(headline, Asset.OIL) is Direction.BULLISH
+
+    confirmed_ref = build_signal(
+        asset=Asset.OIL,
+        title="UKMTO confirms missile strike hit commercial oil tanker in Red Sea",
+        direction=Direction.BULLISH,
+        strength=ImpactStrength.VERY_HIGH,
+        importance=EconomicImportance.VERY_HIGH,
+        published_at=NOW - timedelta(minutes=5),
+        relevance=0.95,
+        persistence=0.90,
+        source_quality="TIER_1_OFFICIAL",
+        category=NewsCategory.GEOPOLITICS,
+    )
+    disputed_sig = build_signal(
+        asset=Asset.OIL,
+        title=headline,
+        direction=Direction.BULLISH,
+        strength=ImpactStrength.VERY_HIGH,
+        importance=EconomicImportance.VERY_HIGH,
+        published_at=NOW - timedelta(minutes=5),
+        relevance=0.95,
+        persistence=0.90,
+        source_quality="TIER_1_OFFICIAL",
+        category=NewsCategory.GEOPOLITICS,
+    )
+    w_conf = se._signal_weight(confirmed_ref, NOW)
+    w_disp = se._signal_weight(disputed_sig, NOW)
+    assert 0.0 < w_disp <= w_conf * 0.45
+
+    # Even as a sole standing signal, it scores at low weight rather than zero/NEUTRAL
+    standalone = se.compute([disputed_sig], Asset.OIL, now=NOW)
+    se.clear_bias_history()
+    assert standalone.bias is se.Bias.BULLISH
+    assert standalone.score > 0.0
+
+    # LLM path keeps UNVERIFIED and scores directionally even if raw model said NEUTRAL
+    async def fake_llm(_sys, _usr):
+        return {
+            "category": "Oil/Energy",
+            "importance": "HIGH",
+            "verification": "CONFIRMED",
+            "event_title": headline,
+            "event_summary": headline,
+            "relevance_score": 0.9,
+            "assets": [
+                {
+                    "asset": "USOIL",
+                    "direction": "NEUTRAL",
+                    "magnitude": 0.0,
+                    "horizon": "session",
+                    "priced_in": False,
+                    "reason": "Neutral echo",
+                    "transmission": "None",
+                }
+            ],
+        }
+
+    monkeypatch.setattr(nc, "_llm_call", fake_llm)
+    llm_res = asyncio.run(nc.llm_analyze(headline))
+    assert llm_res.verification is Verification.UNVERIFIED
+    oil_llm = next(a for a in llm_res.assets if a.asset is Asset.OIL)
+    assert oil_llm.direction is Direction.BULLISH
+
+
+def test_disputed_event_later_confirmed_scores_fully_and_retracted_removes_it():
+    from app import database as dbmod
+    from app.main import app
+    from app.models.db_models import AssetImpact, NewsArticle
+    from fastapi.testclient import TestClient
+
+    disp_title = "Iran says mines hit five tankers in Strait of Hormuz, US denies any ships hit - Reuters"
+    conf_title = "UKMTO confirms mines hit five tankers in Strait of Hormuz"
+    retr_title = "Iran withdraws claim that mines hit five tankers in Strait of Hormuz"
+
+    disp_sig = build_signal(
+        asset=Asset.OIL,
+        title=disp_title,
+        direction=Direction.BULLISH,
+        strength=ImpactStrength.VERY_HIGH,
+        importance=EconomicImportance.VERY_HIGH,
+        published_at=NOW - timedelta(minutes=20),
+        relevance=0.95,
+        persistence=0.90,
+        source_quality="TIER_1_OFFICIAL",
+        category=NewsCategory.GEOPOLITICS,
+    )
+    conf_sig = build_signal(
+        asset=Asset.OIL,
+        title=conf_title,
+        direction=Direction.BULLISH,
+        strength=ImpactStrength.VERY_HIGH,
+        importance=EconomicImportance.VERY_HIGH,
+        published_at=NOW - timedelta(minutes=5),
+        relevance=0.95,
+        persistence=0.90,
+        source_quality="TIER_1_OFFICIAL",
+        category=NewsCategory.GEOPOLITICS,
+    )
+    # Disputed alone -> low weight
+    w_disp_only = se._signal_weight(disp_sig, NOW)
+    # When confirmed later -> disputed copy is replaced by confirmed (full weight, not double-counted)
+    confirmed_surviving = cluster_signals([disp_sig, conf_sig], window_hours=1.0)
+    assert len(confirmed_surviving) == 1
+    assert confirmed_surviving[0].title == conf_title
+    w_conf_final = se._signal_weight(confirmed_surviving[0], NOW)
+    assert w_conf_final >= w_disp_only * 2.5
+
+    # When retracted later -> disputed story removed cleanly (NEUTRAL / 0 weight)
+    retr_ana = nc.heuristic_analyze(retr_title)
+    assert all(a.direction is Direction.NEUTRAL for a in retr_ana.assets)
+    retr_sig = build_signal(
+        asset=Asset.OIL,
+        title=retr_title,
+        direction=Direction.NEUTRAL,
+        strength=ImpactStrength.LOW,
+        importance=EconomicImportance.HIGH,
+        published_at=NOW - timedelta(minutes=2),
+        relevance=0.95,
+        persistence=0.5,
+        source_quality="TIER_1_OFFICIAL",
+        category=NewsCategory.GEOPOLITICS,
+    )
+    retr_surviving = cluster_signals([disp_sig, retr_sig], window_hours=1.0)
+    assert all(s.title != disp_title for s in retr_surviving)
+    net = se.compute(retr_surviving, Asset.OIL, now=NOW)
+    se.clear_bias_history()
+    assert net.bias is se.Bias.NEUTRAL
+
+    # Dashboard /api/news + HTML shows "disputed" badge and drops retracted articles
+    now_live = datetime.now(timezone.utc)
+    with dbmod.session_scope() as s:
+        art_disp = NewsArticle(
+            guid="feed_disputed_1",
+            source="Reuters",
+            source_quality="TIER_1_OFFICIAL",
+            url="https://example.com/d1",
+            title=disp_title,
+            published_at_utc=now_live - timedelta(minutes=10),
+            is_today=True,
+            category="Geopolitics",
+            importance="VERY_HIGH",
+            report_kind="GENERAL",
+            verification="UNVERIFIED",
+            relevance_score=0.95,
+            analysis_mode="llm",
+        )
+        s.add(art_disp)
+        s.flush()
+        s.add(AssetImpact(
+            article_id=art_disp.id,
+            asset="USOIL",
+            direction="BULLISH",
+            strength="VERY_HIGH",
+            relevance=0.95,
+            persistence=0.9,
+            reason="Disputed tanker strike",
+        ))
+    client = TestClient(app)
+    feed_before = client.get("/api/news").json()["items"]
+    assert len(feed_before) == 1
+    assert feed_before[0]["disputed"] is True
+    assert feed_before[0]["verification"] == "UNVERIFIED"
+    assert "disputed" in client.get("/").text.lower()
+
+    # Adding a retraction hides the disputed original from the headline feed
+    with dbmod.session_scope() as s:
+        art_retr = NewsArticle(
+            guid="feed_disputed_retr_1",
+            source="Reuters",
+            source_quality="TIER_1_OFFICIAL",
+            url="https://example.com/d1r",
+            title=retr_title,
+            published_at_utc=now_live - timedelta(minutes=1),
+            is_today=True,
+            category="Geopolitics",
+            importance="HIGH",
+            report_kind="GENERAL",
+            verification="UNVERIFIED",
+            relevance_score=0.9,
+            analysis_mode="heuristic",
+        )
+        s.add(art_retr)
+    feed_after = client.get("/api/news").json()["items"]
+    assert all(it["title"] != disp_title for it in feed_after)

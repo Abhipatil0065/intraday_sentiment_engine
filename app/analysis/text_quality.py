@@ -256,9 +256,72 @@ _REVERSED_EXPECTATION_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
 )
 
 
-def is_denied_report(text: str) -> bool:
-    """True when the headline reports an explicitly denied rumour or false/refuted report."""
+_DISPUTED_EVENT_TERMS: tuple[str, ...] = (
+    "attack", "attacks", "attacked", "strike", "strikes", "struck",
+    "missile", "missiles", "drone", "drones", "airstrike", "airstrikes",
+    "mines", "mine", "bombing", "blast", "explosion", "sabotage",
+    "hit", "hits", "sink", "sunk", "sank", "damaged",
+    "tanker", "tankers", "ship", "ships", "vessel", "vessels",
+    "refinery", "refineries", "pipeline", "pipelines", "oilfield", "oil field",
+    "oil terminal", "port", "hormuz", "red sea", "suez", "bab el-mandeb",
+    "blockade", "closure", "outage", "shutdown", "disruption", "disrupted", "halted",
+)
+
+_DISPUTE_CLAIM_SIDE_RE = re.compile(
+    r"\b(?:says|say|said|claims?|claimed|claim|reports?|reported|alleges?|alleged)\b",
+    re.IGNORECASE,
+)
+_DISPUTE_DENY_SIDE_RE = re.compile(
+    r"\b(?:denies|denied|deny|disputes?|disputed|refutes?|refuted|rejects?|rejected)\b",
+    re.IGNORECASE,
+)
+_DISPUTED_ATTACK_CLAIM_DENIAL_RE = re.compile(
+    r"\b(?:denies|denied|deny|disputes?|disputed|refutes?|refuted)\s+"
+    r"(?:[a-z]+(?:'s|s')?\s+)?(?:claims?|reports?|allegations?)\s+"
+    r"(?:of|that)\b",
+    re.IGNORECASE,
+)
+
+
+def is_disputed_event(text: str) -> bool:
+    """
+    True when one party reports/claims an attack or physical supply disruption
+    that another party denies or disputes (e.g. 'Iran says mines hit tankers,
+    US denies any ships hit'). Self-denials ('Fed denies rate cut report') are
+    NOT disputed events and remain False so they resolve NEUTRAL.
+    """
     if not text:
+        return False
+    lowered = text.lower()
+    if not any(contains_cue(lowered, term) for term in _DISPUTED_EVENT_TERMS):
+        return False
+    if _DISPUTED_ATTACK_CLAIM_DENIAL_RE.search(text):
+        return True
+    return bool(_DISPUTE_CLAIM_SIDE_RE.search(text) and _DISPUTE_DENY_SIDE_RE.search(text))
+
+
+_PURE_RETRACTION_RE = re.compile(
+    r"^\s*(?:retracted|retraction|withdrawn|killed)\s*[:\-]|"
+    r"\b(?:retracts?|retracted|retracting|withdraws?|withdrawn|withdrawing|"
+    r"rescinds?|rescinded|pulls?\s+(?:earlier\s+)?(?:report|claim|story))\b"
+    r"(?=[^.;]{0,80}(?:report|claim|story|rumou?r|alert|item)\b|"
+    r"(?<=\b(?:withdrawn|retracted|rescinded)\b))",
+    re.IGNORECASE,
+)
+
+
+def is_pure_retraction(text: str) -> bool:
+    """True when a headline withdraws/retracts an earlier story without asserting a new catalyst."""
+    if not text:
+        return False
+    return bool(_PURE_RETRACTION_RE.search(text))
+
+
+def is_denied_report(text: str) -> bool:
+    """True when a single party denies a rumour/report about itself (stays NEUTRAL)."""
+    if not text:
+        return False
+    if is_disputed_event(text):
         return False
     return any(pat.search(text) for pat in _DENIED_REPORT_PATTERNS)
 

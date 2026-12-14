@@ -1547,10 +1547,12 @@ def compute(signals: Sequence[WeightedSignal], asset: Asset,
     # total directional weight below MIN_TOTAL_WEIGHT, or a single lone rumour/commentary
     # withhold a directional call as NEUTRAL instead of forcing a weak binary lean.
     from app.analysis.cue_rules import detect_verification
+    from app.analysis.text_quality import is_disputed_event
 
     directional_sigs = [sig for _, sig in bull_items] + [sig for _, sig in bear_items]
     is_lone_tier3 = (
         len(directional_sigs) == 1
+        and not is_disputed_event(directional_sigs[0].title)
         and (
             event_tier(directional_sigs[0]) == "TIER_3"
             or detect_verification(directional_sigs[0].title) is Verification.UNVERIFIED

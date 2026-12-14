@@ -480,9 +480,13 @@ def _may_is_rumor(text: str) -> bool:
 
 
 def detect_verification(text: str) -> Verification:
-    """Whole-word rumor cues only (Task 4b); 'may' is handled by _may_is_rumor."""
+    """Whole-word rumor cues + cross-party disputed events; month 'May' stays CONFIRMED."""
     if not text:
         return Verification.CONFIRMED
+    from app.analysis import text_quality as tq
+
+    if tq.is_disputed_event(text):
+        return Verification.UNVERIFIED
     lowered = text.lower()
     if any(contains_phrase(lowered, c) for c in RUMOR_CUES if c != "may"):
         return Verification.UNVERIFIED

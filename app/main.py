@@ -444,7 +444,15 @@ def _news_feed(session, limit: int | None = None,
         select(func.count(NewsArticle.id)).where(predicate)
     ) or 0
 
-    rows = session.scalars(
+    from app.analysis.event_clustering import article_retracted_or_confirmed_map
+    from app.analysis.text_quality import is_disputed_event
+
+    all_day_rows = session.scalars(
+        select(NewsArticle).where(predicate)
+    ).all()
+    retracted_ids, confirmed_disputed_ids = article_retracted_or_confirmed_map(all_day_rows)
+
+    q = (
         select(NewsArticle)
         .where(predicate)
         # id is the tiebreaker on purpose: publishers stamp whole batches with
@@ -452,13 +460,20 @@ def _news_feed(session, limit: int | None = None,
         # published_at_utc alone is not a stable sort key and offset paging
         # would otherwise duplicate or skip rows between pages.
         .order_by(NewsArticle.published_at_utc.desc(), NewsArticle.id.desc())
-        .offset(offset)
-        .limit(page)
-    ).all()
+    )
+    if retracted_ids:
+        q = q.where(~NewsArticle.id.in_(retracted_ids))
+    rows = session.scalars(q.offset(offset).limit(page)).all()
+    if retracted_ids:
+        total = max(0, total - len(retracted_ids))
 
     feed: list[dict] = []
     for row in rows:
         event = row.event_links[0].event if row.event_links else None
+        disputed = bool(
+            is_disputed_event(row.title)
+            and row.id not in confirmed_disputed_ids
+        )
         feed.append({
             "id": row.id,
             "source": row.source,
@@ -471,7 +486,8 @@ def _news_feed(session, limit: int | None = None,
             "category": row.category,
             "importance": row.importance,
             "report_kind": row.report_kind,
-            "verification": row.verification,
+            "verification": ("UNVERIFIED" if disputed else row.verification),
+            "disputed": disputed,
             "relevance_score": row.relevance_score,
             "analysis_mode": row.analysis_mode,
             "analysis_note": row.analysis_note,
