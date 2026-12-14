@@ -488,7 +488,7 @@ def _labelled(lowered: str, kind: str) -> float | None:
 def _labelled_raw(lowered: str, kind: str) -> tuple[float | None, str]:
     """First labelled number of one kind, returning (value, raw_string) or (None, '')."""
     for label in _LABELS[kind]:
-        match = re.search(rf"\b{label}\b\s*[:=]?\s*({_NUM})", lowered)
+        match = re.search(rf"\b{label}\b\s*(?:[:=]|\s+(?:to|at))?\s*({_NUM})", lowered)
         if match:
             raw = match.group(1)
             value = to_float(raw)

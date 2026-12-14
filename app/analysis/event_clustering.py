@@ -430,6 +430,11 @@ def cluster_signals(signals: list, window_hours: float = 0.5) -> list:
         # Title-similarity fallback for identity-less signals (calendar,
         # synthetic builders): group by normalized title within the rolling
         # window, exactly as before.
+        from app.analysis.event_deduplication import (
+            extract_macro_release_subseries,
+            extract_release_signature,
+            release_signatures_compatible,
+        )
         clusters: list[list[WeightedSignal]] = []
         for s in unkeyed:
             if s.published_at is None:
@@ -494,16 +499,20 @@ def cluster_signals(signals: list, window_hours: float = 0.5) -> list:
                 event_matched = False
                 if s.direction == rep.direction:
                     if s_key is not None and s_key == rep_key:
-                        from app.analysis.event_deduplication import (
-                            _compatible_macro_release,
-                            extract_macro_release_subseries,
-                        )
                         sig_s = extract_macro_release_subseries(s.title)
                         sig_rep = extract_macro_release_subseries(rep.title)
-                        # Headline vs Core (and distinct countries) stay separate; MoM/YoY of same measure may cluster
-                        if sig_s is None or sig_rep is None or (sig_s[0] == sig_rep[0] and sig_s[1] == sig_rep[1] and (not sig_s[3] or not sig_rep[3] or sig_s[3] == sig_rep[3])):
+                        rel_s = extract_release_signature(s.title)
+                        rel_rep = extract_release_signature(rep.title)
+                        # Headline vs Core (and distinct countries/periods/actual figures) stay separate
+                        if (
+                            (sig_s is None or sig_rep is None or (sig_s[0] == sig_rep[0] and sig_s[1] == sig_rep[1] and (not sig_s[3] or not sig_rep[3] or sig_s[3] == sig_rep[3])))
+                            and release_signatures_compatible(rel_s, rel_rep)
+                        ):
                             event_matched = True
-                if similarity >= 0.72 or event_matched:  # 0.72 = dedup threshold
+                if (similarity >= 0.72 or event_matched) and release_signatures_compatible(
+                    extract_release_signature(s.title),
+                    extract_release_signature(rep.title),
+                ):  # 0.72 = dedup threshold
                     cluster.append(s)
                     matched = True
                     break
@@ -656,13 +665,24 @@ class EventClusterer:
 
 
 _CORRECTION_RETRACTION_RE = re.compile(
-    r"(?:^\s*(?:corrected|correction|retracted|retraction|withdrawn|erratum|"
+    r"(?:^\s*(?:corrected|correction|revised|revision|retracted|retraction|withdrawn|erratum|"
     r"corrigendum|clarification|killed|fix)\s*[:\-])|"
     r"\b(?:retracts?|retracted|retracting|withdraws?|withdrawn|withdrawing|"
     r"rescinds?|rescinded|revises?\s+earlier|corrects?\s+earlier|"
     r"pulls?\s+(?:earlier\s+)?(?:report|claim|story))\b|"
+    r"\b(?:revises?|corrects?|updated?)\b[^.;]{0,60}\bto\b|"
+    r"\b(?:revised|corrected)\s+(?:up|down)?\s*to\b|"
     r"\bearlier\s+(?:report|headline|story|item|post|tweet)\b[^.;]{0,50}?\b"
     r"(?:wrong|erroneous|incorrect|inaccurate|withdrawn|retracted|compromised|hacked)\b",
+    re.IGNORECASE,
+)
+_EXPLICIT_CORRECTION_PREFIX_RE = re.compile(
+    r"^\s*(?:corrected|correction|revised|revision|retracted|retraction|withdrawn|erratum|corrigendum)\s*[:\-]|"
+    r"\b(?:retracts?|retracted|withdraws?|withdrawn|rescinds?|rescinded|revises?\s+earlier|corrects?\s+earlier|pulls?\s+(?:earlier\s+)?(?:report|claim|story))\b",
+    re.IGNORECASE,
+)
+_PRIOR_BASELINE_REVISION_RE = re.compile(
+    r"\b(?:previous|prior)\s+(?:month(?:'s)?\s+|figure\s+|reading\s+|was\s+)?revised\b",
     re.IGNORECASE,
 )
 
@@ -670,16 +690,24 @@ _CORRECTION_BOILERPLATE = frozenset({
     "corrected", "correction", "retracted", "retraction", "withdrawn",
     "withdraw", "withdraws", "retract", "retracts", "erratum", "corrigendum",
     "clarification", "earlier", "previous", "headline", "story", "item",
-    "report", "reports", "revises", "revised", "instead", "erroneous",
+    "report", "reports", "revises", "revised", "revision", "instead", "erroneous",
     "incorrect", "wrong", "update", "updated", "rescinded", "rescinds",
     "compromised", "account", "unchanged", "claim", "claims", "denies",
     "denied", "deny", "confirms", "confirmed", "confirm", "officials",
+    "bls", "eia", "bea", "ons", "eurostat",
 })
 
 
 def is_correction_or_retraction(title: str) -> bool:
-    """True when a headline explicitly corrects or retracts an earlier report."""
-    return bool(_CORRECTION_RETRACTION_RE.search(title or ""))
+    """True when a headline explicitly corrects, revises, or retracts an earlier report."""
+    text = title or ""
+    if not _CORRECTION_RETRACTION_RE.search(text):
+        return False
+    # Do not treat a routine prior-month baseline revision footnote ("previous revised to 175K")
+    # inside a fresh print as a correction of today's actual figure.
+    if _PRIOR_BASELINE_REVISION_RE.search(text) and not _EXPLICIT_CORRECTION_PREFIX_RE.search(text):
+        return False
+    return True
 
 
 def _correction_tokens(title: str) -> set[str]:
@@ -714,19 +742,31 @@ def _titles_match_story(
 
 
 def _correction_matches_original(
+    c_title: str,
     c_tokens: set[str],
     c_ents: set[str],
     c_key: str,
     c_ts: datetime,
     o,
 ) -> bool:
+    from app.analysis.event_deduplication import (
+        extract_release_signature,
+        release_signatures_compatible,
+    )
+
     o_ts = _aware_utc(getattr(o, "published_at", None))
     if c_ts < o_ts:
         return False
+    o_title = getattr(o, "title", "") or ""
+    c_sig = extract_release_signature(c_title)
+    o_sig = extract_release_signature(o_title)
+    if c_sig is not None and o_sig is not None:
+        if not release_signatures_compatible(c_sig, o_sig, ignore_actual=True):
+            return False
     return _titles_match_story(
         c_tokens, c_ents, c_key,
-        _correction_tokens(getattr(o, "title", "")),
-        extract_entities(getattr(o, "title", "")),
+        _correction_tokens(o_title),
+        extract_entities(o_title),
         _event_identity(o),
     )
 
@@ -749,12 +789,13 @@ def supersede_corrected_signals(
     from app.analysis.text_quality import is_disputed_event
     from app.models.enums import Verification
 
-    descriptors: list[tuple[set[str], set[str], str, datetime]] = []
-    confirmations: list[tuple[set[str], set[str], str, datetime]] = []
+    descriptors: list[tuple[str, set[str], set[str], str, datetime]] = []
+    confirmations: list[tuple[str, set[str], set[str], str, datetime]] = []
     for s in signals:
         title = getattr(s, "title", "") or ""
         if is_correction_or_retraction(title):
             descriptors.append((
+                title,
                 _correction_tokens(title),
                 extract_entities(title),
                 _event_identity(s),
@@ -765,6 +806,7 @@ def supersede_corrected_signals(
             and detect_verification(title) is Verification.CONFIRMED
         ):
             confirmations.append((
+                title,
                 _correction_tokens(title),
                 extract_entities(title),
                 _event_identity(s),
@@ -773,6 +815,7 @@ def supersede_corrected_signals(
     for r_title, r_dt, r_key in extra_retractions or ():
         if is_correction_or_retraction(r_title):
             descriptors.append((
+                r_title,
                 _correction_tokens(r_title),
                 extract_entities(r_title),
                 (r_key or "").strip(),
@@ -785,18 +828,25 @@ def supersede_corrected_signals(
     kept: list[WeightedSignal] = []
     for s in signals:
         title = getattr(s, "title", "") or ""
+        s_ts = _aware_utc(getattr(s, "published_at", None))
         if is_correction_or_retraction(title):
+            # A strictly newer correction/revision replaces an older correction/revision too
+            if any(
+                c_ts > s_ts and _correction_matches_original(c_title, c_toks, c_ents, c_key, c_ts, s)
+                for c_title, c_toks, c_ents, c_key, c_ts in descriptors
+            ):
+                continue
             kept.append(s)
             continue
         if any(
-            _correction_matches_original(c_toks, c_ents, c_key, c_ts, s)
-            for c_toks, c_ents, c_key, c_ts in descriptors
+            _correction_matches_original(c_title, c_toks, c_ents, c_key, c_ts, s)
+            for c_title, c_toks, c_ents, c_key, c_ts in descriptors
         ):
             log.debug("Superseded original signal %r by correction/retraction", title[:80])
             continue
         if is_disputed_event(title) and any(
-            _correction_matches_original(cf_toks, cf_ents, cf_key, cf_ts, s)
-            for cf_toks, cf_ents, cf_key, cf_ts in confirmations
+            _correction_matches_original(cf_title, cf_toks, cf_ents, cf_key, cf_ts, s)
+            for cf_title, cf_toks, cf_ents, cf_key, cf_ts in confirmations
         ):
             log.debug("Replaced disputed signal %r with newer confirmed report", title[:80])
             continue
