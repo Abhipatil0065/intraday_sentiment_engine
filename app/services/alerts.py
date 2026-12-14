@@ -13,7 +13,7 @@ from sqlalchemy import select
 from app.config import settings
 from app.logging_conf import get_logger
 from app.models.db_models import Alert, AssetImpact, NewsArticle
-from app.models.enums import Direction, EconomicImportance, ImpactStrength
+from app.models.enums import Asset, Direction, EconomicImportance, ImpactStrength
 
 log = get_logger(__name__)
 
@@ -31,7 +31,9 @@ def evaluate_and_emit(session, stats) -> list[Alert]:
     # news_day_predicate, not the raw is_today flag: that flag is written once
     # at ingest and never recomputed, so scanning it alone would keep alerting
     # on yesterday's very-high-signal headlines as though they were breaking now.
-    from app.services.pipeline import news_day_predicate
+    from app.services.pipeline import is_weekend_btc_only_mode, news_day_predicate
+
+    btc_only = is_weekend_btc_only_mode()
 
     candidates = session.scalars(
         select(NewsArticle)
@@ -52,8 +54,9 @@ def evaluate_and_emit(session, stats) -> list[Alert]:
             continue
 
         strong = [i for i in row.impacts
-                  if i.strength == ImpactStrength.VERY_HIGH.value
-                  or i.strength == want_strength]
+                  if (i.strength == ImpactStrength.VERY_HIGH.value
+                      or i.strength == want_strength)
+                  and (not btc_only or i.asset == Asset.BITCOIN.value)]
         if not strong:
             continue
 

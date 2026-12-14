@@ -39,6 +39,14 @@ def market_tz() -> ZoneInfo:
     return ZoneInfo(settings.market_timezone)
 
 
+IST = ZoneInfo("Asia/Kolkata")
+
+
+def ist_tz() -> ZoneInfo:
+    """Authoritative Indian Standard Time zone for weekday / Asia-open checks."""
+    return IST
+
+
 def display_tz() -> ZoneInfo:
     return ZoneInfo(settings.display_timezone)
 
@@ -59,15 +67,18 @@ def market_today() -> date:
 
 def is_market_weekday(now: datetime | None = None) -> bool:
     """
-    True when today in the market timezone (Indian time) is Monday-Friday.
+    True when today in Indian Standard Time (Asia/Kolkata) is Monday-Friday.
 
-    The engine only retrieves news on weekdays, per the Indian trading week,
-    so Saturday (weekday 5) and Sunday (weekday 6) are non-trading days and
-    news retrieval is skipped. ``now`` is injectable so unit tests can pin a
-    specific day instead of the wall clock.
+    Using IST ensures Monday's Asian trading session (beginning 00:00 IST,
+    Sunday evening in US/UTC) is never skipped even when MARKET_TIMEZONE is
+    configured to America/New_York. Saturday (weekday 5) and Sunday
+    (weekday 6) in IST are weekend days. ``now`` is injectable so unit tests
+    can pin a specific timestamp instead of the wall clock.
     """
     ref = now or now_utc()
-    return ref.astimezone(market_tz()).weekday() < 5
+    if ref.tzinfo is None:
+        ref = ref.replace(tzinfo=timezone.utc)
+    return ref.astimezone(IST).weekday() < 5
 
 
 def market_day_start_utc(now: datetime | None = None) -> datetime:

@@ -412,9 +412,12 @@ def asset_session_multiplier(asset: str, session: SessionName,
     
     if profile == "weekend_tolerant":
         return base
-    # metal: apply the weekend discount on top of the session curve.
+    # metal: apply the weekend discount on top of the session curve using IST
+    # so Monday's early Asian session (00:00-05:29 IST) is never discounted.
+    from datetime import timezone as _tz
     if now is None:
         now = T.now_utc()
-    if now.weekday() >= 5:  # Saturday=5, Sunday=6
+    ref_ist = (now if now.tzinfo is not None else now.replace(tzinfo=_tz.utc)).astimezone(T.ist_tz())
+    if ref_ist.weekday() >= 5:  # Saturday=5, Sunday=6 in IST
         base *= WEEKEND_MULTIPLIER["metal"]
     return base
