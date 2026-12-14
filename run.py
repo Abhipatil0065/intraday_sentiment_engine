@@ -28,10 +28,19 @@ from app.logging_conf import get_logger, setup_logging
 log = get_logger(__name__)
 
 
+def _ensure_stdio_streams() -> None:
+    """Ensure stdout/stderr exist under windowless pythonw.exe (uvicorn calls .isatty())."""
+    if sys.stdout is None:
+        sys.stdout = open(os.devnull, "w", encoding="utf-8")
+    if sys.stderr is None:
+        sys.stderr = open(os.devnull, "w", encoding="utf-8")
+
+
 def run_api(host: str, port: int, reload: bool) -> None:
     import uvicorn
     from app.utils.instance_lock import DEFAULT_API_LOCK, InstanceLock, read_lock_pid
 
+    _ensure_stdio_streams()
     setup_logging()
     lock = None
     if os.environ.get("APP_TESTING", "").strip() not in ("1", "true", "yes"):
@@ -62,6 +71,7 @@ def run_api_watchdog(host: str, port: int, restart_delay_seconds: float = 5.0) -
         read_lock_pid,
     )
 
+    _ensure_stdio_streams()
     setup_logging()
     wd_lock = InstanceLock(DEFAULT_WATCHDOG_LOCK)
     if not wd_lock.acquire():
