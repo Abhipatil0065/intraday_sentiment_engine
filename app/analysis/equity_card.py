@@ -92,6 +92,7 @@ class EquityCardResult:
     contradiction_detected: bool = False
     burst_bull: int = 0
     burst_bear: int = 0
+    market_label: str = ""
 
 
 def _region_of(session: SessionName) -> str:
@@ -287,7 +288,8 @@ def region_signals(signals: Sequence[WeightedSignal],
     return out
 
 
-def neutral_card(session: SessionName, reason: str = "") -> EquityCardResult:
+def neutral_card(session: SessionName, reason: str = "",
+                 now: datetime | None = None) -> EquityCardResult:
     """Explicit NEUTRAL / NO SIGNAL card for a region with no current news."""
     info = EQUITY_SESSION_MAP.get(session, {})
     region = _region_of(session)
@@ -307,6 +309,7 @@ def neutral_card(session: SessionName, reason: str = "") -> EquityCardResult:
         stale=False,
         note=reason or f"No {region} equities news in the window (NEUTRAL / NO SIGNAL).",
         last_updated=T.stamp(),
+        market_label=T.market_status_label(Asset.EQUITY, now),
     )
 
 
@@ -319,7 +322,7 @@ def build_equity_card(all_signals: Sequence[WeightedSignal],
         active = equity_session()
     matched = region_signals(all_signals, active)
     if not matched:
-        return neutral_card(active)
+        return neutral_card(active, now=now)
 
     proxy = []
     for s in matched:
@@ -409,6 +412,7 @@ def build_equity_card(all_signals: Sequence[WeightedSignal],
             result, "contradiction_detected", False)),
         burst_bull=int(getattr(result, "burst_bull", 0) or 0),
         burst_bear=int(getattr(result, "burst_bear", 0) or 0),
+        market_label=T.market_status_label(Asset.EQUITY, now),
     )
 
 
@@ -432,6 +436,7 @@ def to_payload(card: EquityCardResult) -> dict:
         "contradiction_detected": bool(card.contradiction_detected),
         "burst_bull": int(card.burst_bull),
         "burst_bear": int(card.burst_bear),
+        "market_label": getattr(card, "market_label", ""),
     }
     # Step 8: pass the same tie-break flag the asset cards use, derived from the
     # card's own raw score, so a balanced regional verdict reads NEUTRAL 50/50

@@ -40,11 +40,38 @@ def market_tz() -> ZoneInfo:
 
 
 IST = ZoneInfo("Asia/Kolkata")
+NY_TZ = ZoneInfo("America/New_York")
+MARKET_CLOSED_LABEL = "market closed"
+_CLOSED_WEEKEND_ASSETS = frozenset({"XAUUSD", "XAGUSD", "USOIL", "EQUITY"})
 
 
 def ist_tz() -> ZoneInfo:
     """Authoritative Indian Standard Time zone for weekday / Asia-open checks."""
     return IST
+
+
+def is_ny_market_closed(at: datetime | None = None) -> bool:
+    """True from Friday 17:00 to Sunday 18:00 America/New_York time."""
+    ref = at or now_utc()
+    if ref.tzinfo is None:
+        ref = ref.replace(tzinfo=timezone.utc)
+    ny = ref.astimezone(NY_TZ)
+    wd = ny.weekday()  # Mon=0 .. Fri=4, Sat=5, Sun=6
+    if wd == 4:
+        return ny.hour >= 17
+    if wd == 5:
+        return True
+    if wd == 6:
+        return ny.hour < 18
+    return False
+
+
+def market_status_label(asset: str | object, at: datetime | None = None) -> str:
+    """Return 'market closed' for Gold/Silver/Oil/Equity during Fri 17:00-Sun 18:00 NY; '' otherwise."""
+    val = getattr(asset, "value", asset)
+    if str(val) in _CLOSED_WEEKEND_ASSETS and is_ny_market_closed(at):
+        return MARKET_CLOSED_LABEL
+    return ""
 
 
 def display_tz() -> ZoneInfo:

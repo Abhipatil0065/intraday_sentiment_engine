@@ -76,6 +76,17 @@ class AssetAnalysis:
     transmission: str = ""
     metal_character: str | None = None
     speaker_tier: float = 1.0
+    market_label: str = ""
+
+
+def _apply_market_status_labels(result: ArticleAnalysis,
+                                published_at=None) -> None:
+    """Attach the informational 'market closed' label without altering scores."""
+    if published_at is None or not result.assets:
+        return
+    from app.utils import timeutils as T
+    for impact in result.assets:
+        impact.market_label = T.market_status_label(impact.asset, published_at)
 
 
 @dataclass
@@ -337,7 +348,8 @@ def _apply_geopolitical_guards(result: ArticleAnalysis, text: str) -> None:
             )
 
 
-def heuristic_analyze(title: str, body: str = "") -> ArticleAnalysis:
+def heuristic_analyze(title: str, body: str = "",
+                      published_at=None) -> ArticleAnalysis:
     """
     Deterministic classification - the always-available fallback engine.
 
@@ -400,6 +412,7 @@ def heuristic_analyze(title: str, body: str = "") -> ArticleAnalysis:
     # wording (report_kind becomes ACTUAL only when a print was parsed).
     _apply_release_surprise(result, text)
     _apply_geopolitical_guards(result, text)
+    _apply_market_status_labels(result, published_at)
 
     result.relevance_score = max((a.relevance for a in result.assets), default=0.0)
     if not result.assets:
@@ -573,7 +586,8 @@ async def _llm_call(system_prompt: str, user_prompt: str):
     return await llm_client.chat_json(system_prompt, user_prompt)
 
 
-async def llm_analyze(title: str, body: str = "") -> ArticleAnalysis:
+async def llm_analyze(title: str, body: str = "",
+                      published_at=None) -> ArticleAnalysis:
     """
     Ask the LLM to classify, VALIDATE the response, retry once, then give up.
 
@@ -646,6 +660,7 @@ async def llm_analyze(title: str, body: str = "") -> ArticleAnalysis:
         # whichever engine produced the candidate directions.
         _apply_release_surprise(result, f"{title} {body}")
         _apply_geopolitical_guards(result, f"{title} {body}")
+        _apply_market_status_labels(result, published_at)
 
         # Step 2 safeguard: pure price/chart/ratio/VIX/options items with no
         # news catalyst must score zero weight (empty assets).
@@ -673,7 +688,8 @@ async def llm_analyze(title: str, body: str = "") -> ArticleAnalysis:
     raise RuntimeError(f"LLM classification failed after 2 attempts: {last_error}")
 
 
-async def analyze_article(title: str, body: str = "") -> tuple[ArticleAnalysis, bool, str]:
+async def analyze_article(title: str, body: str = "",
+                          published_at=None) -> tuple[ArticleAnalysis, bool, str]:
     """Public entry point. Returns (analysis, llm_ok, skip_reason). Never raises.
     
     skip_reason is one of: "ok", "batch_cap", "circuit_breaker", "timeout", "error"
@@ -686,13 +702,13 @@ async def analyze_article(title: str, body: str = "") -> tuple[ArticleAnalysis, 
         cb = llm_client.circuit_breaker()
         if cb.is_open:
             log.debug("LLM circuit breaker open - using heuristic for %r", title[:80])
-            analysis = heuristic_analyze(title, body)
+            analysis = heuristic_analyze(title, body, published_at=published_at)
             analysis.note = "LLM circuit breaker open; heuristic fallback used."
             return analysis, False, "circuit_breaker"
 
         try:
             return await asyncio.wait_for(
-                llm_analyze(title, body),
+                llm_analyze(title, body, published_at=published_at),
                 timeout=LLM_PER_ARTICLE_TIMEOUT,
             ), True, "ok"
         except asyncio.TimeoutError:
@@ -701,17 +717,17 @@ async def analyze_article(title: str, body: str = "") -> tuple[ArticleAnalysis, 
                 "using heuristic fallback",
                 LLM_PER_ARTICLE_TIMEOUT, title[:80],
             )
-            analysis = heuristic_analyze(title, body)
+            analysis = heuristic_analyze(title, body, published_at=published_at)
             analysis.note = (
                 f"LLM timed out (>{LLM_PER_ARTICLE_TIMEOUT}s); heuristic fallback used."
             )
             return analysis, False, "timeout"
         except Exception as exc:  # noqa: BLE001 - fallback is mandatory
             log.warning("LLM analysis failed, using heuristic: %s", exc)
-            analysis = heuristic_analyze(title, body)
+            analysis = heuristic_analyze(title, body, published_at=published_at)
             analysis.note = (
                 f"LLM unavailable ({type(exc).__name__}); heuristic fallback used."
             )
             return analysis, False, "error"
 
-    return heuristic_analyze(title, body), False, "no_llm_key"
+    return heuristic_analyze(title, body, published_at=published_at), False, "no_llm_key"

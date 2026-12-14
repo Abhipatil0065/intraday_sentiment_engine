@@ -24,6 +24,7 @@ from datetime import datetime
 
 from app.analysis.event_clustering import corroboration_multiplier
 from app.config import settings
+from app.utils import timeutils as T
 from app.models.enums import (
     Asset,
     Direction,
@@ -72,6 +73,7 @@ def build_signal(
     metal_character: str | None = None,
     speaker_tier: float = 1.0,
     age_reference_utc: datetime | None = None,
+    market_label: str | None = None,
 ) -> object:
     """
     Build one correctly-populated ``WeightedSignal``.
@@ -83,6 +85,12 @@ def build_signal(
     from app.analysis.sentiment_engine import WeightedSignal
 
     resolved_cluster = cluster_id or event_key or ""
+    resolved_market_label = (
+        market_label
+        if market_label is not None
+        else (T.market_status_label(asset, published_at)
+              if published_at is not None else "")
+    )
 
     return WeightedSignal(
         asset=asset,
@@ -117,6 +125,7 @@ def build_signal(
         # Overnight admission: age an off-window headline from the moment the
         # engine judged it, not from the publication the laptop slept through.
         age_reference_utc=age_reference_utc,
+        market_label=resolved_market_label,
     )
 
 
@@ -197,4 +206,5 @@ def build_bleed_signal(primary: WeightedSignal) -> WeightedSignal | None:
         # The bleed must age with its primary: an overnight macro headline
         # admitted this morning bleeds to the pair with the same freshness.
         age_reference_utc=primary.age_reference_utc,
+        market_label=getattr(primary, "market_label", None),
     )

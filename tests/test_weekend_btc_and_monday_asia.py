@@ -1,74 +1,180 @@
-"""Tests for weekend Bitcoin collection/scoring and IST Monday Asian-session continuity."""
+"""Tests for 24/7 multi-asset scoring, normal aging, NY weekend 'market closed' labeling, and singleton lock."""
 
 from __future__ import annotations
 
 import asyncio
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 
+from app.analysis import news_classifier as nc
+from app.analysis import sentiment_engine as se
+from app.analysis.equity_card import build_equity_card, to_payload
+from app.analysis.signal_factory import build_signal
 from app.config import settings
 from app.ingestion.base import RawArticle
 from app.ingestion.news_fetcher import FetchReport
-from app.market.session_detector import asset_session_multiplier
-from app.models.db_models import Alert, AssetImpact, Base, NewsArticle, SentimentSnapshot
-from app.models.enums import Asset, SessionName
-from app.services import alerts, pipeline
+from app.main import _block, _news_feed
+from app.models.db_models import Base, NewsArticle, SentimentSnapshot
+from app.models.enums import Asset, Direction, EconomicImportance, ImpactStrength, NewsCategory
+from app.services import pipeline
 from app.utils import timeutils as T
+from app.utils.instance_lock import InstanceLock, read_lock_pid
 
-IST = ZoneInfo("Asia/Kolkata")
+NY = ZoneInfo("America/New_York")
 
 
 def _setup_test_db(tmp_path):
-    db_path = tmp_path / "weekend_test.db"
+    db_path = tmp_path / "test_24x7.db"
     engine = create_engine(f"sqlite:///{db_path}")
     Base.metadata.create_all(engine)
     return sessionmaker(bind=engine, expire_on_commit=False)
 
 
-def test_ist_weekday_never_skips_monday_asian_session(monkeypatch):
-    # Even when MARKET_TIMEZONE is America/New_York (as in .env), weekday checks use IST.
-    monkeypatch.setattr(settings, "market_timezone", "America/New_York", raising=False)
-    monkeypatch.setattr(settings, "news_weekdays_only", True, raising=False)
+def test_ny_market_closed_window_boundaries_and_asset_labels():
+    fri_open = datetime(2026, 12, 11, 16, 59, tzinfo=NY)
+    fri_closed = datetime(2026, 12, 11, 17, 0, tzinfo=NY)
+    sat_midday = datetime(2026, 12, 12, 12, 0, tzinfo=NY)
+    sun_closed = datetime(2026, 12, 13, 17, 59, tzinfo=NY)
+    sun_reopen = datetime(2026, 12, 13, 18, 0, tzinfo=NY)
 
-    # Monday 00:05 IST = Sunday 18:35 UTC = Sunday 13:35 EST
-    mon_early_ist = datetime(2026, 12, 14, 0, 5, tzinfo=IST).astimezone(timezone.utc)
-    # Monday 05:30 IST = Monday 00:00 UTC = Sunday 19:00 EST (Tokyo open / Asian session)
-    mon_asia_open = datetime(2026, 12, 14, 5, 30, tzinfo=IST).astimezone(timezone.utc)
-    # Monday 09:15 IST = Monday 03:45 UTC = Sunday 22:45 EST
-    mon_india_open = datetime(2026, 12, 14, 9, 15, tzinfo=IST).astimezone(timezone.utc)
+    assert T.is_ny_market_closed(fri_open) is False
+    assert T.is_ny_market_closed(fri_closed) is True
+    assert T.is_ny_market_closed(sat_midday) is True
+    assert T.is_ny_market_closed(sun_closed) is True
+    assert T.is_ny_market_closed(sun_reopen) is False
 
-    for ts in (mon_early_ist, mon_asia_open, mon_india_open):
-        assert T.is_market_weekday(ts) is True
-        assert pipeline.is_weekend_btc_only_mode(ts) is False
-        assert pipeline.weekend_carryover_window(ts) is not None
+    for closed_ts in (fri_closed, sat_midday, sun_closed):
+        for asset in (Asset.GOLD, Asset.SILVER, Asset.OIL, Asset.EQUITY):
+            assert T.market_status_label(asset, closed_ts) == "market closed"
+        assert T.market_status_label(Asset.BITCOIN, closed_ts) == ""
 
-    # Monday 04:00 IST is Sunday 22:30 UTC; metal multiplier must use IST (no weekend discount).
-    mon_0400_ist = datetime(2026, 12, 14, 4, 0, tzinfo=IST).astimezone(timezone.utc)
-    sun_0400_ist = datetime(2026, 12, 13, 4, 0, tzinfo=IST).astimezone(timezone.utc)
-    assert asset_session_multiplier("XAUUSD", SessionName.ASIA, "Geopolitics", now=mon_0400_ist) > (
-        asset_session_multiplier("XAUUSD", SessionName.ASIA, "Geopolitics", now=sun_0400_ist)
+    for open_ts in (fri_open, sun_reopen):
+        for asset in Asset:
+            assert T.market_status_label(asset, open_ts) == ""
+
+
+def test_market_closed_label_only_does_not_alter_scoring_keyword_or_llm(monkeypatch):
+    sat_closed = datetime(2026, 12, 12, 14, 0, tzinfo=NY).astimezone(timezone.utc)
+    tue_open = datetime(2026, 12, 15, 14, 0, tzinfo=NY).astimezone(timezone.utc)
+
+    headline = "2 More Oil Tankers Attacked Near Strait of Hormuz"
+    kw_closed = nc.heuristic_analyze(headline, published_at=sat_closed)
+    kw_labels = {a.asset: a.market_label for a in kw_closed.assets}
+    assert kw_labels[Asset.GOLD] == "market closed"
+    assert kw_labels[Asset.SILVER] == "market closed"
+    assert kw_labels[Asset.OIL] == "market closed"
+    assert kw_labels[Asset.BITCOIN] == ""
+
+    async def fake_llm(_sys, _usr):
+        return {
+            "category": "Geopolitics",
+            "importance": "VERY_HIGH",
+            "verification": "CONFIRMED",
+            "event_title": "Hormuz tanker attacks",
+            "event_summary": "Tankers attacked near Strait of Hormuz.",
+            "relevance_score": 0.95,
+            "assets": [
+                {"asset": "XAUUSD", "direction": "BULLISH", "magnitude": 0.85},
+                {"asset": "XAGUSD", "direction": "BULLISH", "magnitude": 0.80},
+                {"asset": "USOIL", "direction": "BULLISH", "magnitude": 0.90},
+                {"asset": "EQUITY", "direction": "BEARISH", "magnitude": 0.70},
+                {"asset": "BTCUSD", "direction": "BEARISH", "magnitude": 0.60},
+            ],
+        }
+
+    monkeypatch.setattr(nc, "_llm_call", fake_llm)
+    llm_closed = asyncio.run(nc.llm_analyze(headline, published_at=sat_closed))
+    llm_labels = {a.asset: a.market_label for a in llm_closed.assets}
+    assert llm_labels == {
+        Asset.GOLD: "market closed",
+        Asset.SILVER: "market closed",
+        Asset.OIL: "market closed",
+        Asset.EQUITY: "market closed",
+        Asset.BITCOIN: "",
+    }
+
+    # Verify identical numeric score, raw_score, and bias whether market closed or open.
+    for asset, direc in (
+        (Asset.GOLD, Direction.BULLISH),
+        (Asset.SILVER, Direction.BULLISH),
+        (Asset.OIL, Direction.BULLISH),
+        (Asset.EQUITY, Direction.BEARISH),
+        (Asset.BITCOIN, Direction.BEARISH),
+    ):
+        sig_closed = build_signal(
+            asset=asset,
+            title=headline,
+            direction=direc,
+            strength=ImpactStrength.VERY_HIGH,
+            importance=EconomicImportance.VERY_HIGH,
+            published_at=sat_closed - timedelta(minutes=5),
+            relevance=0.9,
+            persistence=0.85,
+            category=NewsCategory.GEOPOLITICS,
+            mode="llm",
+        )
+        sig_open = build_signal(
+            asset=asset,
+            title=headline,
+            direction=direc,
+            strength=ImpactStrength.VERY_HIGH,
+            importance=EconomicImportance.VERY_HIGH,
+            published_at=tue_open - timedelta(minutes=5),
+            relevance=0.9,
+            persistence=0.85,
+            category=NewsCategory.GEOPOLITICS,
+            mode="llm",
+        )
+        expected_label = "" if asset is Asset.BITCOIN else "market closed"
+        assert sig_closed.market_label == expected_label
+        assert sig_open.market_label == ""
+
+        se.clear_bias_history()
+        res_closed = se.compute([sig_closed], asset, now=sat_closed)
+        se.clear_bias_history()
+        res_open = se.compute([sig_open], asset, now=tue_open)
+
+        assert res_closed.market_label == expected_label
+        assert res_open.market_label == ""
+        assert res_closed.bias == res_open.bias
+        assert res_closed.score == pytest.approx(res_open.score)
+        assert res_closed.raw_score == pytest.approx(res_open.raw_score)
+        if res_closed.drivers:
+            assert res_closed.drivers[0].market_label == expected_label
+
+    # EquityCard carries the label on weekend NY hours too.
+    eq_sig = build_signal(
+        asset=Asset.EQUITY,
+        title="S&P 500 futures slip on Hormuz escalation",
+        direction=Direction.BEARISH,
+        strength=ImpactStrength.VERY_HIGH,
+        importance=EconomicImportance.VERY_HIGH,
+        published_at=sat_closed - timedelta(minutes=5),
+        relevance=0.9,
+        persistence=0.85,
+        category=NewsCategory.GEOPOLITICS,
     )
-
-    # Saturday 00:05 IST and Sunday 15:00 IST are weekend in IST.
-    sat_ist = datetime(2026, 12, 12, 0, 5, tzinfo=IST).astimezone(timezone.utc)
-    sun_ist = datetime(2026, 12, 13, 15, 0, tzinfo=IST).astimezone(timezone.utc)
-    for ts in (sat_ist, sun_ist):
-        assert T.is_market_weekday(ts) is False
-        assert pipeline.is_weekend_btc_only_mode(ts) is True
+    se.clear_bias_history()
+    eq_card = build_equity_card([eq_sig], now=sat_closed)
+    assert to_payload(eq_card)["market_label"] == "market closed"
 
 
-def test_weekend_collects_all_relevant_news_but_scores_only_bitcoin(tmp_path, monkeypatch):
+def test_engine_runs_24_7_all_five_assets_on_weekends_even_if_legacy_flag_set(tmp_path, monkeypatch):
     SessionLocal = _setup_test_db(tmp_path)
-    sat_utc = datetime(2026, 12, 12, 9, 30, tzinfo=timezone.utc)  # Sat 15:00 IST
+    sat_utc = datetime(2026, 12, 12, 15, 0, tzinfo=NY).astimezone(timezone.utc)
 
+    # Even if .env still sets NEWS_WEEKDAYS_ONLY=true, runtime must collect and score 24/7 for all 5 assets.
     monkeypatch.setattr(settings, "news_weekdays_only", True, raising=False)
-    monkeypatch.setattr(settings, "market_timezone", "America/New_York", raising=False)
     monkeypatch.setattr(settings, "llm_api_key", "", raising=False)
+    monkeypatch.setattr(T, "now_utc", lambda: sat_utc)
+    monkeypatch.delenv("APP_TESTING", raising=False)
+
     @contextmanager
     def _session_scope():
         with SessionLocal() as sess:
@@ -80,34 +186,41 @@ def test_weekend_collects_all_relevant_news_but_scores_only_bitcoin(tmp_path, mo
                 raise
 
     monkeypatch.setattr(pipeline, "session_scope", _session_scope)
-    monkeypatch.setattr(T, "now_utc", lambda: sat_utc)
-    monkeypatch.delenv("APP_TESTING", raising=False)
-
-    # Patch assert_not_live_db cleanly for this isolated tmp DB test and feed mock articles.
     import app.database as db_mod
     monkeypatch.setattr(db_mod, "assert_not_live_db", lambda: None)
 
-    btc_art = RawArticle(
-        guid="wknd-btc-1",
-        source="Kitco",
-        source_quality="TIER_2_MAJOR",
-        url="https://example.com/btc",
-        title="Spot Bitcoin ETF inflows surge as institutional adoption jumps",
-        body="Large spot bitcoin ETF buying lifted demand over the weekend.",
-        published_raw=(sat_utc - timedelta(minutes=10)).isoformat(),
-    )
-    oil_gold_art = RawArticle(
-        guid="wknd-oil-1",
-        source="Kitco",
-        source_quality="TIER_2_MAJOR",
-        url="https://example.com/oil",
-        title="OPEC+ agrees to extend deep oil output cuts after tanker attack in Strait of Hormuz",
-        body="Crucial Strait of Hormuz tanker shipping and crude supply threatened.",
-        published_raw=(sat_utc - timedelta(minutes=15)).isoformat(),
-    )
+    articles = [
+        RawArticle(
+            guid="sat-all-1",
+            source="Kitco",
+            source_quality="TIER_2_MAJOR",
+            url="https://example.com/sat-oil-gold",
+            title="OPEC+ agrees to extend deep oil output cuts after tanker attack in Strait of Hormuz",
+            body="Crude output cuts and tanker disruption in Strait of Hormuz.",
+            published_raw=(sat_utc - timedelta(minutes=10)).isoformat(),
+        ),
+        RawArticle(
+            guid="sat-all-2",
+            source="Kitco",
+            source_quality="TIER_2_MAJOR",
+            url="https://example.com/sat-esc",
+            title="Missile strike widens as sanctions bite amid escalating conflict",
+            body="Major geopolitical escalation drives safe-haven gold and silver demand.",
+            published_raw=(sat_utc - timedelta(minutes=8)).isoformat(),
+        ),
+        RawArticle(
+            guid="sat-all-3",
+            source="Kitco",
+            source_quality="TIER_2_MAJOR",
+            url="https://example.com/sat-btc-spx",
+            title="Spot Bitcoin ETF inflows surge while S&P 500 futures fall",
+            body="BTC inflows rise while stocks slide.",
+            published_raw=(sat_utc - timedelta(minutes=5)).isoformat(),
+        ),
+    ]
 
     async def fake_fetch_all_news():
-        return FetchReport(articles=[btc_art, oil_gold_art], sources_polled=1, sources_ok=1)
+        return FetchReport(articles=articles, sources_polled=1, sources_ok=1)
 
     async def fake_fetch_calendar():
         return [], []
@@ -117,138 +230,11 @@ def test_weekend_collects_all_relevant_news_but_scores_only_bitcoin(tmp_path, mo
     monkeypatch.setattr(pipeline, "_running", False)
 
     stats = asyncio.run(pipeline.run_once())
-    assert stats.fetched == 2
-    assert stats.new_today == 2
+    assert stats.fetched == 3
+    assert stats.new_today == 3
 
     with SessionLocal() as session:
-        stored_guids = {r.guid for r in session.scalars(select(NewsArticle)).all()}
-        assert stored_guids == {"wknd-btc-1", "wknd-oil-1"}
-
-        snaps = session.scalars(select(SentimentSnapshot)).all()
-        snap_assets = {s.asset for s in snaps}
-        assert snap_assets == {"BTCUSD"}
-        btc_day = [s for s in snaps if s.scope == "CURRENT" and s.timeframe == "day"][0]
-        assert btc_day.bias == "BULLISH"
-
-        alert_assets = {a.asset for a in session.scalars(select(Alert)).all()}
-        assert "XAUUSD" not in alert_assets
-        assert "USOIL" not in alert_assets
-
-
-def test_monday_keeps_and_scores_weekend_news_for_other_assets(tmp_path, monkeypatch):
-    SessionLocal = _setup_test_db(tmp_path)
-    monkeypatch.setattr(settings, "news_weekdays_only", True, raising=False)
-    monkeypatch.setattr(settings, "market_timezone", "America/New_York", raising=False)
-    monkeypatch.setattr(settings, "news_retention_days", 2, raising=False)
-    monkeypatch.delenv("APP_TESTING", raising=False)
-
-    sat_art_time = datetime(2026, 12, 12, 10, 0, tzinfo=IST).astimezone(timezone.utc)
-    sun_art_time = datetime(2026, 12, 13, 16, 0, tzinfo=IST).astimezone(timezone.utc)
-    mon_early_asia_time = datetime(2026, 12, 14, 7, 30, tzinfo=IST).astimezone(timezone.utc)
-
-    with SessionLocal() as session:
-        # Saturday BTC news (should NOT re-score freshly for 24/7 BTC on Monday)
-        btc_row = NewsArticle(
-            guid="sat-btc-old",
-            source="Kitco",
-            source_quality="TIER_2_MAJOR",
-            url="https://example.com/sat-btc",
-            title="Spot Bitcoin ETF inflows surge on Saturday",
-            body="Weekend BTC flows.",
-            published_at_utc=sat_art_time.replace(tzinfo=None),
-            is_today=True,
-            category="Bitcoin ETF Flows",
-            importance="VERY_HIGH",
-            report_kind="GENERAL",
-            verification="CONFIRMED",
-            relevance_score=0.95,
-            analysis_mode="llm",
-            llm_used=True,
-        )
-        # Sunday Oil + Gold weekend news (MUST be preserved and scored on Monday for Oil & Gold)
-        oil_gold_row = NewsArticle(
-            guid="sun-opec-hormuz",
-            source="FinancialJuice",
-            source_quality="TIER_1",
-            url="https://example.com/sun-oil",
-            title="2 More Oil Tankers Attacked Near Strait of Hormuz",
-            body="Shipping disrupted over the weekend.",
-            published_at_utc=sun_art_time.replace(tzinfo=None),
-            is_today=True,
-            category="Geopolitics",
-            importance="VERY_HIGH",
-            report_kind="GENERAL",
-            verification="CONFIRMED",
-            relevance_score=0.95,
-            analysis_mode="llm",
-            llm_used=True,
-        )
-        # Monday early Asian session headline (published before 00:00 EST / 10:30 IST)
-        mon_asia_row = NewsArticle(
-            guid="mon-asia-1",
-            source="Kitco",
-            source_quality="TIER_2_MAJOR",
-            url="https://example.com/mon-asia",
-            title="China manufacturing PMI expands sharply as industrial demand rises",
-            body="Asian session data.",
-            published_at_utc=mon_early_asia_time.replace(tzinfo=None),
-            is_today=True,
-            category="China",
-            importance="HIGH",
-            report_kind="ACTUAL_DATA",
-            verification="CONFIRMED",
-            relevance_score=0.85,
-            analysis_mode="llm",
-            llm_used=True,
-        )
-        session.add_all([btc_row, oil_gold_row, mon_asia_row])
-        session.flush()
-        session.add_all([
-            AssetImpact(
-                article_id=btc_row.id, asset="BTCUSD", direction="BULLISH",
-                strength="VERY_HIGH", relevance=0.95, persistence=0.85,
-                reason="Weekend BTC ETF inflow", transmission="Inflow -> BTC",
-            ),
-            AssetImpact(
-                article_id=oil_gold_row.id, asset="USOIL", direction="BULLISH",
-                strength="VERY_HIGH", relevance=0.95, persistence=0.85,
-                reason="Hormuz tanker attack threatens oil shipping",
-                transmission="Shipping risk -> USOIL",
-            ),
-            AssetImpact(
-                article_id=oil_gold_row.id, asset="XAUUSD", direction="BULLISH",
-                strength="VERY_HIGH", relevance=0.90, persistence=0.85,
-                reason="Major escalation near Strait of Hormuz",
-                transmission="Safe-haven -> Gold",
-            ),
-            AssetImpact(
-                article_id=mon_asia_row.id, asset="XAGUSD", direction="BULLISH",
-                strength="HIGH", relevance=0.85, persistence=0.80,
-                reason="China industrial demand lifts silver",
-                transmission="China PMI -> Silver",
-            ),
-        ])
-        session.commit()
-
-    # Check Monday 11:00 IST (past 00:00 EST NY midnight -> 05:30 UTC):
-    mon_1100_ist = datetime(2026, 12, 14, 11, 0, tzinfo=IST).astimezone(timezone.utc)
-    monkeypatch.setattr(T, "now_utc", lambda: mon_1100_ist)
-
-    with SessionLocal() as session:
-        purged = pipeline.purge_old_news(session, keep_days=2, now=mon_1100_ist)
-        assert purged["articles"] == 0
-
-        visible_guids = {
-            r.guid for r in session.scalars(
-                select(NewsArticle).where(pipeline.news_day_predicate(mon_1100_ist))
-            ).all()
-        }
-        assert {"sat-btc-old", "sun-opec-hormuz", "mon-asia-1"} <= visible_guids
-
-        pipeline._recompute_sentiment(session, pipeline.IngestStats(), now=mon_1100_ist)
-        session.commit()
-
-        by_asset = {
+        snaps = {
             s.asset: s
             for s in session.scalars(
                 select(SentimentSnapshot)
@@ -256,17 +242,104 @@ def test_monday_keeps_and_scores_weekend_news_for_other_assets(tmp_path, monkeyp
                 .where(SentimentSnapshot.timeframe == "day")
             ).all()
         }
-        assert by_asset["USOIL"].bias == "BULLISH"
-        assert by_asset["USOIL"].contributing_articles >= 1
-        assert by_asset["XAUUSD"].bias == "BULLISH"
-        assert by_asset["XAGUSD"].bias == "BULLISH"
-        # Saturday BTC article is > 40h old and BTC already traded weekends live, so it must NOT stay BULLISH
-        assert by_asset["BTCUSD"].bias == "NEUTRAL"
-        assert by_asset["BTCUSD"].contributing_articles == 0
+        assert set(snaps.keys()) == {"XAUUSD", "XAGUSD", "BTCUSD", "EQUITY", "USOIL"}
+        assert snaps["USOIL"].bias == "BULLISH"
+        assert snaps["XAUUSD"].bias == "BULLISH"
+        assert snaps["BTCUSD"].bias == "BULLISH"
 
-    # On Tuesday past market midnight, weekend carryover window lapses and weekend rows purge cleanly.
-    tue_1200_ist = datetime(2026, 12, 15, 12, 0, tzinfo=IST).astimezone(timezone.utc)
-    assert pipeline.weekend_carryover_window(tue_1200_ist) is None
+        assert _block(session, "USOIL", "CURRENT", timeframe="day")["market_label"] == "market closed"
+        assert _block(session, "XAUUSD", "CURRENT", timeframe="day")["market_label"] == "market closed"
+        assert _block(session, "BTCUSD", "CURRENT", timeframe="day")["market_label"] == ""
+
+        feed, _ = _news_feed(session)
+        assert feed
+        first_impacts = {imp["asset"]: imp["market_label"] for imp in feed[0]["impacts"]}
+        if "BTCUSD" in first_impacts:
+            assert first_impacts["BTCUSD"] == ""
+        for a in ("XAUUSD", "XAGUSD", "USOIL", "EQUITY"):
+            if a in first_impacts:
+                assert first_impacts[a] == "market closed"
+
+
+def test_old_weekend_news_ages_normally_and_is_not_rejuvenated_on_monday(tmp_path, monkeypatch):
+    SessionLocal = _setup_test_db(tmp_path)
+    monkeypatch.setattr(settings, "market_timezone", "America/New_York", raising=False)
+    monkeypatch.setattr(settings, "news_retention_days", 2, raising=False)
+
+    # Old Saturday headline (> 36h before Monday morning)
+    sat_old = datetime(2026, 12, 12, 12, 0, tzinfo=NY).astimezone(timezone.utc)
+    # Monday morning recompute
+    mon_morning = datetime(2026, 12, 14, 9, 0, tzinfo=NY).astimezone(timezone.utc)
+    monkeypatch.setattr(T, "now_utc", lambda: mon_morning)
+
+    sig_old_sat = build_signal(
+        asset=Asset.OIL,
+        title="OPEC+ extends output cuts",
+        direction=Direction.BULLISH,
+        strength=ImpactStrength.VERY_HIGH,
+        importance=EconomicImportance.VERY_HIGH,
+        published_at=sat_old,
+        relevance=0.95,
+        persistence=0.9,
+        category=NewsCategory.OIL_ENERGY,
+    )
+    sig_fresh_mon = build_signal(
+        asset=Asset.OIL,
+        title="OPEC+ agrees to boost crude output sharply",
+        direction=Direction.BEARISH,
+        strength=ImpactStrength.HIGH,
+        importance=EconomicImportance.HIGH,
+        published_at=mon_morning - timedelta(minutes=10),
+        relevance=0.95,
+        persistence=0.9,
+        category=NewsCategory.OIL_ENERGY,
+    )
+    se.clear_bias_history()
+    res = se.compute([sig_old_sat, sig_fresh_mon], Asset.OIL, now=mon_morning)
+    assert sig_old_sat.age_reference_utc is None
+    # Old Saturday news decayed to DECAY_FLOOR so fresh Monday news wins decisively.
+    assert res.bias is se.Bias.BEARISH
+
+    # Pipeline retention drops Saturday rows once cutoff passes (normal age retention).
     with SessionLocal() as session:
-        purged_tue = pipeline.purge_old_news(session, keep_days=2, now=tue_1200_ist)
-        assert purged_tue["articles"] >= 2
+        old_row = NewsArticle(
+            guid="sat-old-row",
+            source="Kitco",
+            source_quality="TIER_2_MAJOR",
+            url="https://example.com/sat-old",
+            title="Saturday oil headline",
+            body="Old.",
+            published_at_utc=sat_old.replace(tzinfo=None),
+            is_today=True,
+        )
+        session.add(old_row)
+        session.commit()
+
+        purged = pipeline.purge_old_news(session, keep_days=2, now=mon_morning)
+        assert purged["articles"] == 1
+
+
+def test_single_instance_lock_prevents_second_copy_and_releases_cleanly(tmp_path):
+    lock_file = tmp_path / "engine_api.lock"
+    first = InstanceLock(lock_file)
+    second = InstanceLock(lock_file)
+    try:
+        assert first.acquire() is True
+        assert read_lock_pid(lock_file).isdigit()
+        assert second.acquire() is False
+    finally:
+        first.release()
+
+    assert second.acquire() is True
+    second.release()
+
+
+def test_windows_autostart_and_watchdog_scripts_exist():
+    root = Path(__file__).resolve().parent.parent
+    ps1 = (root / "scripts" / "register_engine_task.ps1").read_text(encoding="utf-8")
+    bat = (root / "start_server.bat").read_text(encoding="utf-8")
+
+    assert "--watchdog" in bat
+    assert "MultipleInstances IgnoreNew" in ps1
+    assert "RestartCount 999" in ps1
+    assert "--api --watchdog" in ps1

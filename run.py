@@ -2,6 +2,7 @@
 Unified entry point.
 
     python run.py --api           start the FastAPI service + background pipeline
+    python run.py --api --watchdog  supervise one engine instance and restart on crash
     python run.py --streamlit     start the Streamlit dashboard
     python run.py --once          run one pipeline pass and print the console view
     python run.py --morning-brief overnight catch-up: LLM-judge every headline
@@ -13,8 +14,10 @@ Unified entry point.
 from __future__ import annotations
 
 import argparse
+import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -27,10 +30,86 @@ log = get_logger(__name__)
 
 def run_api(host: str, port: int, reload: bool) -> None:
     import uvicorn
+    from app.utils.instance_lock import DEFAULT_API_LOCK, InstanceLock, read_lock_pid
+
+    setup_logging()
+    lock = None
+    if os.environ.get("APP_TESTING", "").strip() not in ("1", "true", "yes"):
+        lock = InstanceLock(DEFAULT_API_LOCK)
+        if not lock.acquire():
+            pid = read_lock_pid(DEFAULT_API_LOCK)
+            log.warning(
+                "Another engine instance is already running%s; exiting cleanly.",
+                f" (PID {pid})" if pid else "",
+            )
+            raise SystemExit(0)
 
     log.info("Starting API on http://%s:%d (dashboard at /)", host, port)
-    uvicorn.run("app.main:app", host=host, port=port, reload=reload,
-                log_level="info")
+    try:
+        uvicorn.run("app.main:app", host=host, port=port, reload=reload,
+                    log_level="info")
+    finally:
+        if lock is not None:
+            lock.release()
+
+
+def run_api_watchdog(host: str, port: int, restart_delay_seconds: float = 5.0) -> None:
+    """Supervise a single ``run.py --api`` child and restart it if it crashes."""
+    from app.utils.instance_lock import (
+        DEFAULT_API_LOCK,
+        DEFAULT_WATCHDOG_LOCK,
+        InstanceLock,
+        read_lock_pid,
+    )
+
+    setup_logging()
+    wd_lock = InstanceLock(DEFAULT_WATCHDOG_LOCK)
+    if not wd_lock.acquire():
+        pid = read_lock_pid(DEFAULT_WATCHDOG_LOCK)
+        log.warning(
+            "Watchdog already running%s; exiting cleanly.",
+            f" (PID {pid})" if pid else "",
+        )
+        raise SystemExit(0)
+
+    cmd = [
+        sys.executable,
+        str(Path(__file__).resolve()),
+        "--api",
+        "--host",
+        str(host),
+        "--port",
+        str(port),
+    ]
+    child: subprocess.Popen | None = None
+    try:
+        while True:
+            probe = InstanceLock(DEFAULT_API_LOCK)
+            if not probe.acquire():
+                pid = read_lock_pid(DEFAULT_API_LOCK)
+                log.warning(
+                    "Engine API already running%s; watchdog standing down.",
+                    f" (PID {pid})" if pid else "",
+                )
+                return
+            probe.release()
+
+            log.info("Watchdog launching engine: %s", " ".join(cmd))
+            child = subprocess.Popen(cmd, cwd=str(BASE_DIR))
+            code = child.wait()
+            child = None
+            log.warning(
+                "Engine process exited with code %s; restarting in %.1fs...",
+                code, restart_delay_seconds,
+            )
+            time.sleep(restart_delay_seconds)
+    except KeyboardInterrupt:
+        log.info("Watchdog stopping on KeyboardInterrupt")
+        if child is not None and child.poll() is None:
+            child.terminate()
+            child.wait(timeout=10)
+    finally:
+        wd_lock.release()
 
 
 def run_streamlit(port: int) -> None:
@@ -234,6 +313,8 @@ def main() -> None:
     parser.add_argument("--host", default=None)
     parser.add_argument("--port", type=int, default=None)
     parser.add_argument("--reload", action="store_true", help="uvicorn autoreload")
+    parser.add_argument("--watchdog", action="store_true",
+                        help="with --api: supervise one engine instance and restart on crash")
     args = parser.parse_args()
 
     from app.config import settings
@@ -264,7 +345,10 @@ def main() -> None:
         for e in stats.errors[:10]:
             print("  !", e)
     elif args.api:            # run the FastAPI serviceserver
-        run_api(host, port, args.reload)
+        if args.watchdog:
+            run_api_watchdog(host, port)
+        else:
+            run_api(host, port, args.reload)
 
 
 if __name__ == "__main__":

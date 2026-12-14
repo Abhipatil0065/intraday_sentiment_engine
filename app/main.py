@@ -325,6 +325,7 @@ def _block(session, asset: str, scope: str,
             "bull": None, "bear": None,
             "price_note": "Price-action confirmation unavailable.",
             "last_updated": "",
+            "market_label": T.market_status_label(asset),
         }
     # The display bull/bear split is derived from the raw engine verdict
     # (raw_score), NOT the baseline-adjusted score. The adjusted score
@@ -410,6 +411,7 @@ def _block(session, asset: str, scope: str,
         "baseline_score": snap.baseline_score,
         "price_note": snap.price_note or "Price-action confirmation unavailable.",
         "last_updated": T.local_clock(snap.computed_at),
+        "market_label": T.market_status_label(asset),
     }
 
 
@@ -491,6 +493,7 @@ def _news_feed(session, limit: int | None = None,
                     "final_weight": i.final_weight,
                     "price_confirmation": i.price_confirmation,
                     "session": i.session,
+                    "market_label": T.market_status_label(i.asset, row.published_at_utc),
                 }
                 for i in row.impacts
             ],

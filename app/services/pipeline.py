@@ -896,6 +896,8 @@ async def _ingest_article(art: RawArticle, session, stats: IngestStats,
         from app.analysis.news_classifier import heuristic_analyze
 
         analysis = heuristic_analyze(art.title, art.body)
+    for asset_analysis in getattr(analysis, "assets", ()):
+        asset_analysis.market_label = T.market_status_label(asset_analysis.asset, published)
         analysis.note = "LLM batch cap reached; heuristic provisional (queued for LLM)."
         llm_ok = False
         skip_reason = "batch_cap"
@@ -1199,55 +1201,16 @@ def current_calendar_signals() -> list[CalendarSignal]:
     return list(_calendar_signals)
 
 
-def is_weekend_btc_only_mode(now: datetime | None = None) -> bool:
-    """True on IST weekends when weekday-only assets pause and BTCUSD keeps scoring."""
-    testing = os.environ.get("APP_TESTING", "").strip() in ("1", "true", "yes")
-    if testing and now is None:
-        return False
-    return bool(settings.news_weekdays_only and not T.is_market_weekday(now))
-
-
-def weekend_carryover_window(
-    now: datetime | None = None,
-) -> tuple[datetime, datetime, datetime] | None:
-    """On Mondays in IST, return ``(sat_start_utc, mon_start_utc, age_anchor_utc)``.
-
-    Ensures Saturday/Sunday weekend news stays available and active for
-    weekday assets throughout Monday (including Monday's Asian session in
-    IST), anchored from Monday 05:30 IST (Tokyo/Asia open) or earlier when
-    evaluated before 05:30 IST. Returns None on Tuesday-Sunday.
-    """
-    if not settings.news_weekdays_only:
-        return None
-    ref = now or T.now_utc()
-    if ref.tzinfo is None:
-        ref = ref.replace(tzinfo=timezone.utc)
-    ref_utc = ref.astimezone(timezone.utc)
-    ref_ist = ref_utc.astimezone(T.ist_tz())
-    if ref_ist.weekday() != 0:
-        return None
-    mon_start_ist = ref_ist.replace(hour=0, minute=0, second=0, microsecond=0)
-    sat_start_ist = mon_start_ist - timedelta(days=2)
-    asia_open_ist = mon_start_ist.replace(hour=5, minute=30)
-    age_anchor_utc = min(ref_utc, asia_open_ist.astimezone(timezone.utc))
-    return (
-        sat_start_ist.astimezone(timezone.utc),
-        mon_start_ist.astimezone(timezone.utc),
-        age_anchor_utc,
-    )
-
-
 def _recompute_sentiment(session, stats: IngestStats, *,
                          now: datetime | None = None):
     """
     Rebuild every asset's CURRENT / PREP / WRAP sentiment from today's rows.
 
-    Always recomputed from scratch rather than incrementally patched, so
-    impact decay (section 17) is applied consistently on every pass.
+    Runs 24/7 across all five assets. Impact decay (section 17) always ages
+    normally from each headline's publication time unless an overnight catch-up
+    window explicitly admitted it.
     """
     ref_now = _make_aware(now) if now is not None else T.now_utc()
-    weekend_btc_only = is_weekend_btc_only_mode(now)
-    wc = weekend_carryover_window(ref_now)
 
     # IMPROVEMENT 4: detect a session change at the start of this tick.
     # The reweight itself happens below, after the in-memory signal list
@@ -1302,13 +1265,6 @@ def _recompute_sentiment(session, stats: IngestStats, *,
             cat_enum = NewsCategory(row.category)
         except ValueError:
             cat_enum = NewsCategory.OTHER
-
-        pub_utc = _make_aware(row.published_at_utc)
-        is_weekend_article = (
-            wc is not None
-            and pub_utc is not None
-            and wc[0] <= pub_utc < wc[1]
-        )
 
         # Overnight admission: this row was published inside the covered
         # off-window, so age it from the boot (the window's end) instead of
@@ -1385,24 +1341,6 @@ def _recompute_sentiment(session, stats: IngestStats, *,
                     asset_enum.value, row.id, row.title[:80],
                 )
                 continue
-            if weekend_btc_only and asset_enum is not Asset.BITCOIN:
-                continue
-            if (
-                is_weekend_article
-                and asset_enum is Asset.BITCOIN
-                and overnight_age_ref is None
-                and pub_utc is not None
-                and (ref_now - pub_utc).total_seconds() / 3600.0 > settings.news_window_hours
-            ):
-                # Weekend BTC articles were already scored live on Saturday/Sunday;
-                # don't drag > NEWS_WINDOW_HOURS Saturday BTC items into Monday.
-                continue
-            signal_age_ref = age_reference_utc
-            if is_weekend_article and asset_enum is not Asset.BITCOIN:
-                # Non-BTC assets were closed over the weekend, so weekend news
-                # carries Monday-open freshness for them while BTCUSD keeps its
-                # 24/7 publication ageing.
-                signal_age_ref = age_reference_utc or wc[2]
             signal = build_signal(
                 asset=asset_enum,
                 title=row.title,
@@ -1437,8 +1375,8 @@ def _recompute_sentiment(session, stats: IngestStats, *,
                 metal_character=impact.metal_character,
                 # Central bank speaker tier multiplier.
                 speaker_tier=getattr(impact, "speaker_tier", 1.0),
-                # Overnight / Monday-carryover freshness (None for live rows).
-                age_reference_utc=signal_age_ref,
+                # Overnight admission freshness (None for live rows).
+                age_reference_utc=age_reference_utc,
             )
             signals.append(signal)
             _weight_targets[id(signal)] = impacts_by_asset.get(signal.asset, impact)
@@ -1563,10 +1501,6 @@ def _recompute_sentiment(session, stats: IngestStats, *,
         except ValueError:
             log.debug("Skipping unsupported asset %r", asset_str)
             continue
-        if weekend_btc_only and asset is not Asset.BITCOIN:
-            # Other assets keep their weekday rules on weekends (their relevant
-            # weekend articles stay stored in the DB for Monday's session).
-            continue
         asset_signals = [s for s in signals if s.asset is asset]
 
         # P3: compute bias for intraday/session/day timeframes.
@@ -1629,15 +1563,18 @@ def _recompute_sentiment(session, stats: IngestStats, *,
                     event_risk_note=result.event_risk_note,
                     damped_score=result.damped_score,
                     drivers=[{"title": d.title, "contribution": d.contribution,
-                              "direction": d.direction, "weight": d.weight}
+                              "direction": d.direction, "weight": d.weight,
+                              "market_label": getattr(d, "market_label", "")}
                              for d in result.drivers],
                     bull_drivers=[{"title": d.title,
                                    "contribution": d.contribution,
-                                   "direction": d.direction, "weight": d.weight}
+                                   "direction": d.direction, "weight": d.weight,
+                                   "market_label": getattr(d, "market_label", "")}
                                   for d in result.bull_drivers],
                     bear_drivers=[{"title": d.title,
                                    "contribution": d.contribution,
-                                   "direction": d.direction, "weight": d.weight}
+                                   "direction": d.direction, "weight": d.weight,
+                                   "market_label": getattr(d, "market_label", "")}
                                   for d in result.bear_drivers],
                     conflict=({"title": result.conflict.title,
                                "contribution": result.conflict.contribution,
@@ -1690,17 +1627,15 @@ def _recompute_sentiment(session, stats: IngestStats, *,
 
     # Session-aware global equity card: NOW-only, in-memory, never persisted.
     # No SentimentSnapshot / BiasSnapshot rows - the frontend keys flip state
-    # by the region field in the payload. On weekends, keep EQUITY under
-    # weekday rules (do not overwrite the card with weekend headlines).
+    # by the region field in the payload.
     global _last_equity_card, _last_equity_signals
-    if not weekend_btc_only:
-        try:
-            from app.analysis.equity_card import build_equity_card, to_payload
-            _last_equity_signals = list(signals)
-            _last_equity_card = to_payload(build_equity_card(signals, now=ref_now))
-        except Exception as exc:  # noqa: BLE001 - equity card never breaks a poll
-            log.debug("equity card build failed: %s", exc)
-            _last_equity_card = None
+    try:
+        from app.analysis.equity_card import build_equity_card, to_payload
+        _last_equity_signals = list(signals)
+        _last_equity_card = to_payload(build_equity_card(signals, now=ref_now))
+    except Exception as exc:  # noqa: BLE001 - equity card never breaks a poll
+        log.debug("equity card build failed: %s", exc)
+        _last_equity_card = None
 
     return signals, assessment
 
@@ -1786,9 +1721,6 @@ def news_day_predicate(now: datetime | None = None):
         NewsArticle.published_at_utc >= day_start,
         _is_fj_source(NewsArticle.source),
     ]
-    wc = weekend_carryover_window(now)
-    if wc is not None:
-        clauses.append(NewsArticle.published_at_utc >= wc[0].replace(tzinfo=None))
     if window is not None:
         clauses.append(and_(
             NewsArticle.published_at_utc >= window.start.replace(tzinfo=None),
@@ -1848,13 +1780,6 @@ def purge_old_news(session, *, keep_days: int | None = None,
         cutoff_date = today_local - timedelta(days=keep - 1)
         cutoff = _dt.combine(cutoff_date, _dt.min.time(), tzinfo=tz)
         cutoff_utc = cutoff.astimezone(timezone.utc).replace(tzinfo=None)
-        testing = os.environ.get("APP_TESTING", "").strip() in ("1", "true", "yes")
-        if not (testing and now is None):
-            wc = weekend_carryover_window(ref_now)
-            if wc is not None:
-                sat_cutoff = wc[0].replace(tzinfo=None)
-                if sat_cutoff < cutoff_utc:
-                    cutoff_utc = sat_cutoff
         result["cutoff"] = cutoff_utc
 
         # Articles with no usable timestamp cannot be placed on a day, so they
@@ -1970,17 +1895,6 @@ async def run_once() -> IngestStats:
     if _running:
         log.debug("Pipeline already running; skipping this tick")
         return IngestStats(errors=["pipeline already running"])
-
-    # WEEKEND BTC-ONLY COLLECTION (Indian time): on Saturdays/Sundays in IST,
-    # still collect and store incoming news (so BTCUSD scores live and relevant
-    # weekend news stays available for other assets on Monday), while other
-    # assets keep their weekday rules and do not score weekend updates.
-    if is_weekend_btc_only_mode():
-        log.info(
-            "Weekend in IST (%s): collecting news and scoring BTCUSD only "
-            "(other assets keep weekday rules)",
-            T.now_utc().astimezone(T.ist_tz()).date(),
-        )
 
     # Reset LLM circuit breaker at the start of each tick so a degraded
     # endpoint gets a fresh chance on the next poll.

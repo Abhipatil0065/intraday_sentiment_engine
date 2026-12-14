@@ -479,14 +479,10 @@ class WeightedSignal:
     metal_character: str | None = None
     # Central bank speaker tier multiplier.
     speaker_tier: float = 1.0
-    # Overnight admission: the instant this signal's FRESHNESS is measured
-    # from, when that differs from publication time. Set for headlines the
-    # morning brief judged while the laptop was off - the engine could not act
-    # on them at publication, so age is measured from the moment it came back
-    # (the covered window's end) instead. None for every live signal, which
-    # keeps publication-time ageing exactly as before. Display, burst and
-    # delta-60m logic still reads ``published_at``.
+    # Overnight admission freshness.
     age_reference_utc: datetime | None = None
+    # Informational label only (e.g. "market closed" Fri 17:00-Sun 18:00 NY).
+    market_label: str = ""
 
     # filled by compute()
     recency: float = 0.0
@@ -503,6 +499,7 @@ class Driver:
     contribution: float
     direction: str
     weight: float
+    market_label: str = ""
 
 
 @dataclass
@@ -567,6 +564,7 @@ class SentimentResult:
     burst_bear: int = 0
     note: str = ""
     confidence_label: str = "LOW"
+    market_label: str = ""
 
 
 def decay_weight(published_at: datetime | None, tier: str,
@@ -1376,7 +1374,8 @@ def _top_drivers(items: Sequence[tuple[float, WeightedSignal]],
                  limit: int = 3) -> list[Driver]:
     """Top N drivers, strongest first, each with its signed contribution."""
     out = [Driver(title=s.title, contribution=round(magnitude, 4),
-                  direction=s.direction.value, weight=round(s.final_weight, 4))
+                  direction=s.direction.value, weight=round(s.final_weight, 4),
+                  market_label=getattr(s, "market_label", ""))
            for magnitude, s in items]
     out.sort(key=lambda d: abs(d.contribution), reverse=True)
     return out[:limit]
@@ -1396,7 +1395,8 @@ def _strongest_conflict(bull_items: Sequence[tuple[float, WeightedSignal]],
         candidates = bear_items
     magnitude, s = max(candidates, key=lambda x: x[0])
     return Driver(title=s.title, contribution=round(-magnitude, 4),
-                  direction=s.direction.value, weight=round(s.final_weight, 4))
+                  direction=s.direction.value, weight=round(s.final_weight, 4),
+                  market_label=getattr(s, "market_label", ""))
 
 
 def _delta_60m(signals: Sequence[WeightedSignal], asset: Asset,
@@ -1463,6 +1463,9 @@ def compute(signals: Sequence[WeightedSignal], asset: Asset,
     relevant = [s for s in signals if s.asset is asset]
     mode = _mode_for(relevant)
 
+    from app.utils import timeutils as T
+    label_now = T.market_status_label(asset, now)
+
     if not relevant:
         return SentimentResult(
             asset=asset, score=0.0, raw_score=0.0, confidence=0.0,
@@ -1476,6 +1479,7 @@ def compute(signals: Sequence[WeightedSignal], asset: Asset,
             confidence_label="LOW",
             session=session,
             timeframe=timeframe,
+            market_label=label_now,
         )
 
     agg = _aggregate(relevant, now)
@@ -1559,6 +1563,7 @@ def compute(signals: Sequence[WeightedSignal], asset: Asset,
             confidence_label="LOW",
             session=session,
             timeframe=timeframe,
+            market_label=label_now,
         )
 
     # Three-state classification: clear directional margin (|raw| >= EPS)
@@ -1622,6 +1627,7 @@ def compute(signals: Sequence[WeightedSignal], asset: Asset,
         confidence_label=confidence_label_for(confidence, low_quality),
         session=session,
         timeframe=timeframe,
+        market_label=label_now,
     )
 
 

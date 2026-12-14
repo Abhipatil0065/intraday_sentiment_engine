@@ -52,6 +52,7 @@ class AssetImpactOut(BaseModel):
     signed_contribution: float = 0.0
     price_confirmation: PriceConfirmation = PriceConfirmation.UNAVAILABLE
     session: SessionName = SessionName.OFF_HOURS
+    market_label: str = ""
 
 
 class NewsItemOut(BaseModel):
@@ -85,6 +86,7 @@ class DriverOut(BaseModel):
     contribution: float = 0.0
     direction: str = ""
     weight: float = 0.0
+    market_label: str = ""
 
 
 class SentimentBlock(BaseModel):
@@ -115,6 +117,7 @@ class SentimentBlock(BaseModel):
     note: str = ""
     price_note: str = ""
     last_updated: str = ""
+    market_label: str = ""
 
 
 class CalendarEventOut(BaseModel):
@@ -160,6 +163,7 @@ class EquityCard(BaseModel):
     stale: bool = False           # bias carried forward (region had no news)
     note: str = ""
     last_updated: str = ""
+    market_label: str = ""
 
 
 class AssetView(BaseModel):

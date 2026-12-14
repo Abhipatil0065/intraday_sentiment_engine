@@ -765,6 +765,8 @@ function scopeCard(b, label){
      "BEARISH 54%" next to CONFLICTING SIGNALS knows not to size up on it. */
   var conflictChip=b.contradiction_detected
     ?'<span class="risk conflict">CONFLICTING SIGNALS</span>':'';
+  var closedChip=(b.market_label==='market closed')
+    ?'<span class="risk">MARKET CLOSED</span>':'';
   return '<div class="mcard '+String(label||'').toLowerCase()
     +'" data-goto="asset-'+esc(b.asset||'')+'" title="Jump to the '
     +esc(String(label||'').toUpperCase())+' economic calendar">'
@@ -777,6 +779,7 @@ function scopeCard(b, label){
     +'<span class="verdict '+verdictClass(d.label)+(isWeak?' weak':'')+'">'+d.label+' '+d.pct+'%</span>'
     +'<span class="conf-badge '+String(b.confidence_label||'LOW').toLowerCase()+'">'
     +(b.stale?'STALE \u00b7 ':'')+(b.confidence_label||'LOW')+'</span>'
+    +closedChip
     +conflictChip
     +'</div>'
     +'<div class="msub">news-weighted intraday sentiment \u00b7 n=<b>'+(+b.signal_count||0)+'</b></div>'
@@ -837,6 +840,7 @@ function equityCard(){
     +'<span class="msess">'+sessionChain()+'</span></div>'
     +'<div class="mrow"><span class="mlabel">EQUITY BIAS</span>'
     +'<span class="verdict '+verdictClass(d.label)+(weak?' weak':'')+'">'+d.label+' '+d.pct+'%</span>'
+    +((e.market_label==='market closed')?'<span class="risk">MARKET CLOSED</span>':'')
     +'</div>'
     +'<div class="msub">region '+esc(region||'n/a')
     +(e.no_data?' &middot; no regional news &middot; neutral':'')
