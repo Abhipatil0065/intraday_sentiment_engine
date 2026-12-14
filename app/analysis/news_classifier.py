@@ -256,6 +256,87 @@ def _apply_release_surprise(result: ArticleAnalysis, text: str) -> None:
         impact.transmission = _transmission_for(impact.asset, direction)
 
 
+def _apply_geopolitical_guards(result: ArticleAnalysis, text: str) -> None:
+    """Enforce deterministic geopolitical filters on BOTH keyword and LLM paths.
+
+    1. Routine battlefield updates with no new escalation or market link -> NEUTRAL.
+    2. Oil geopolitics counts only if production, infrastructure, or shipping is threatened.
+    3. Gold and Silver react only to major new escalation (not routine combat/skirmishes).
+    """
+    from app.analysis.transmission_map import (
+        EventType,
+        allows_precious_metal_geopolitics,
+        detect_event_types,
+        has_oil_geopolitical_link,
+        is_routine_battlefield_update,
+        transmission,
+    )
+
+    if not result.assets:
+        return
+
+    lowered = (text or "").lower()
+    detected = detect_event_types(text, result.category)
+    non_geo_directional = {
+        et for et in detected
+        if et not in (
+            EventType.GENERAL_MACRO,
+            EventType.GEOPOLITICAL_RISK,
+            EventType.GEOPOLITICAL_DEESCALATION,
+        )
+    }
+
+    if is_routine_battlefield_update(text) and not non_geo_directional:
+        for impact in result.assets:
+            if impact.direction is not Direction.NEUTRAL:
+                impact.direction = Direction.NEUTRAL
+                impact.strength = ImpactStrength.LOW
+                impact.transmission = _transmission_for(impact.asset, Direction.NEUTRAL)
+                impact.reason = (
+                    "Routine battlefield update with no new escalation or market link "
+                    f"-> NEUTRAL for {impact.asset.value}."
+                )
+        return
+
+    is_geo_context = (
+        result.category is NewsCategory.GEOPOLITICS
+        or EventType.GEOPOLITICAL_RISK in detected
+        or EventType.GEOPOLITICAL_DEESCALATION in detected
+    )
+    if not is_geo_context:
+        return
+
+    for impact in result.assets:
+        if impact.direction not in (Direction.BULLISH, Direction.BEARISH):
+            continue
+        asset_non_geo = any(
+            transmission(et, impact.asset).sign != 0
+            for et in non_geo_directional
+        )
+        if asset_non_geo:
+            continue
+        if impact.asset is Asset.OIL and not has_oil_geopolitical_link(lowered):
+            impact.direction = Direction.NEUTRAL
+            impact.strength = ImpactStrength.LOW
+            impact.transmission = _transmission_for(impact.asset, Direction.NEUTRAL)
+            impact.reason = (
+                "Geopolitical story without oil production, infrastructure, or shipping threat "
+                "-> NEUTRAL for USOIL."
+            )
+        elif (
+            impact.asset in (Asset.GOLD, Asset.SILVER)
+            and EventType.GEOPOLITICAL_DEESCALATION not in detected
+            and not allows_precious_metal_geopolitics(text)
+        ):
+            impact.direction = Direction.NEUTRAL
+            impact.strength = ImpactStrength.LOW
+            impact.transmission = _transmission_for(impact.asset, Direction.NEUTRAL)
+            impact.reason = (
+                "Non-major conflict update without major new escalation "
+                f"-> NEUTRAL for {impact.asset.value}."
+            )
+
+
 def heuristic_analyze(title: str, body: str = "") -> ArticleAnalysis:
     """
     Deterministic classification - the always-available fallback engine.
@@ -318,6 +399,7 @@ def heuristic_analyze(title: str, body: str = "") -> ArticleAnalysis:
     # Task 3: actual-data prints decide direction from the surprise, not the
     # wording (report_kind becomes ACTUAL only when a print was parsed).
     _apply_release_surprise(result, text)
+    _apply_geopolitical_guards(result, text)
 
     result.relevance_score = max((a.relevance for a in result.assets), default=0.0)
     if not result.assets:
@@ -347,10 +429,13 @@ actually transmits to the underlying asset price.
 bearish gold, but not when driven by a recession shock that triggers safe-haven \
 buying - judge the actual context in the article.
 4. GOLD reacts to: Fed, rate expectations, REAL yields, Treasury yields, \
-USD/DXY, inflation, employment, recession risk, geopolitics, safe-haven demand, \
+USD/DXY, inflation, employment, recession risk, MAJOR new geopolitical \
+escalations (never routine battlefield updates), safe-haven demand, \
 central-bank purchases, gold ETF flows, China/India demand, risk sentiment.
 5. SILVER has BOTH precious-metal and industrial characteristics. Decide \
-whether the item drives PRECIOUS demand, INDUSTRIAL demand, BOTH, or NEITHER.
+whether the item drives PRECIOUS demand, INDUSTRIAL demand, BOTH, or NEITHER. \
+For geopolitics, react ONLY to major new geopolitical escalations (same threshold \
+as gold), never routine war/combat updates.
 6. BITCOIN: judge the actual regime. Do not automatically call it risk-on or \
 risk-off. Consider monetary policy, real yields, USD, liquidity, equities/Nasdaq, \
 spot bitcoin ETF flows, regulation, exchange hacks or failures, withdrawal \
@@ -359,16 +444,25 @@ freezes, stablecoin depegs, and institutional/retail adoption demand.
    - Oil supply & balance: OPEC/OPEC+ output cuts or hikes, EIA/API crude \
 inventory draws or builds, refinery/pipeline/field outages, sanctions or \
 embargoes on oil exports/tankers, and oil demand-growth forecast revisions.
-   - Geopolitics ONLY when the story involves an oil producer, oil/energy \
-infrastructure, or a shipping route (e.g. Strait of Hormuz, Red Sea/Suez, \
-tankers, pipelines, refineries) -> BULLISH on disruption/escalation risk, \
-BEARISH when de-escalation unwinds disruption risk; otherwise NEUTRAL.
+   - Geopolitics ONLY when crude production, energy/oil infrastructure, or \
+oil/commercial shipping is explicitly threatened (e.g. Strait of Hormuz, \
+Red Sea/Suez, tankers, pipelines, refineries, oil fields) -> BULLISH on \
+disruption/escalation risk, BEARISH when de-escalation unwinds disruption \
+risk; bare mentions of Russia, Iran, or military-use cargo ships count as NEUTRAL.
    - Demand & macro stress: China/industrial demand (BULLISH when strengthening, \
 BEARISH when weakening), banking/credit stress (BEARISH), recession shock/cut (BEARISH).
    - ZERO cross-asset leakage: DO NOT apply broad risk-on/risk-off, USD/DXY, \
 central bank policy, Treasury/real yields, CPI/inflation, jobs/NFP, liquidity, \
 or metals/crypto/equity news directly to USOIL (score USOIL as NEUTRAL with \
 magnitude 0.0 if relevant macro context, or omit if unrelated).
+8. ROUTINE WAR / BATTLEFIELD RULE: Routine battlefield updates with NO major \
+new escalation and NO direct financial market link (e.g. tactical drone/missile \
+strikes on logistics depots, military-use ships, artillery shelling, ongoing \
+front-line combat, or troop movements) must be scored NEUTRAL ("magnitude": 0.0) \
+across assets or return "assets": []. Major new escalations (wider war, ceasefire \
+collapse, nuclear threats, attacks on oil tankers/chokepoints/energy grids, or \
+sovereign sanctions) STILL score. Keep "event_title" canonical per conflict \
+theater so repeated reports on the same fighting can be deduplicated.
 8. Only intraday / day-trading relevance for TODAY. Ignore long-term, monthly \
 or yearly implications.
 9. If the item is an unconfirmed rumour, mark verification UNVERIFIED.
@@ -551,6 +645,7 @@ async def llm_analyze(title: str, body: str = "") -> ArticleAnalysis:
         # Task 3: the surprise decides direction for actual-data reports,
         # whichever engine produced the candidate directions.
         _apply_release_surprise(result, f"{title} {body}")
+        _apply_geopolitical_guards(result, f"{title} {body}")
 
         # Step 2 safeguard: pure price/chart/ratio/VIX/options items with no
         # news catalyst must score zero weight (empty assets).

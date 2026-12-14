@@ -907,7 +907,10 @@ def _signal_weight(s: WeightedSignal, now: datetime | None) -> float:
     from app.analysis.transmission_map import (
         EventType,
         detect_event_types,
+        allows_precious_metal_geopolitics,
+        conflict_fighting_key,
         has_oil_geopolitical_link,
+        is_routine_battlefield_update,
         oil_tightness_allowed,
         transmission,
     )
@@ -950,7 +953,12 @@ def _signal_weight(s: WeightedSignal, now: datetime | None) -> float:
         # NY close/Asian pre-open (21-24): fading vol
         else:
             sess *= 0.95
+    if is_routine_battlefield_update(s.title):
+        return 0.0
     corr = max(1.0, float(s.corroboration or 1.0))
+    if conflict_fighting_key(s.title, s.category) is not None:
+        # Repeated reports on the same fighting must count once.
+        corr = 1.0
     surprise = max(0.0, min(MAX_SURPRISE_WEIGHT, float(s.surprise_weight or 0.0)))
 
     # Section 7: silver's dual nature. A characterised XAGUSD story earns a
@@ -1027,6 +1035,10 @@ def _signal_weight(s: WeightedSignal, now: datetime | None) -> float:
                         continue
                     if et is EventType.OIL_SUPPLY_TIGHTNESS and not oil_tightness_allowed(lowered_title):
                         continue
+                if (s.asset in (Asset.GOLD, Asset.SILVER)
+                        and et is EventType.GEOPOLITICAL_RISK
+                        and not allows_precious_metal_geopolitics(lowered_title)):
+                    continue
                 nonzero.append(et)
             if nonzero:
                 # compute max magnitude among nonzero events
@@ -1042,6 +1054,20 @@ def _signal_weight(s: WeightedSignal, now: datetime | None) -> float:
                     # All nonzero events have zero magnitude? Should not happen if magnitude >0 for sign!=0, but just in case.
                     asset_sensitivity = 1.0
             else:
+                # Geopolitical events filtered out for OIL/GOLD/SILVER must contribute zero weight.
+                if (
+                    s.asset is Asset.OIL
+                    and (s.category is NewsCategory.GEOPOLITICS
+                         or any(et in (EventType.GEOPOLITICAL_RISK, EventType.GEOPOLITICAL_DEESCALATION) for et in detected))
+                    and not has_oil_geopolitical_link(lowered_title)
+                ):
+                    return 0.0
+                if (
+                    s.asset in (Asset.GOLD, Asset.SILVER)
+                    and EventType.GEOPOLITICAL_RISK in detected
+                    and not allows_precious_metal_geopolitics(lowered_title)
+                ):
+                    return 0.0
                 # All detected events are sign-zero (e.g., GENERAL_MACRO) -> treat as no usable event type
                 asset_sensitivity = ASSET_SENSITIVITY_UNKNOWN
     # else: no detected events, leave asset_sensitivity as ASSET_SENSITIVITY_UNKNOWN (0.5)
@@ -1115,6 +1141,37 @@ def _rumour_duplicate_ids(
     return dup_ids
 
 
+def _conflict_duplicate_ids(
+    signals: Sequence[WeightedSignal],
+    now: datetime | None,
+    excluded: set[int],
+) -> set[int]:
+    """Collapse repeated reports on the same fighting so they count ONCE."""
+    from app.analysis.transmission_map import conflict_fighting_key
+
+    best_by_conflict: dict[tuple, tuple[float, int]] = {}
+    dup_ids: set[int] = set()
+    for s in signals:
+        if id(s) in excluded or not _passes_impact_gate(s):
+            continue
+        if s.direction not in (Direction.BULLISH, Direction.BEARISH):
+            continue
+        ckey = conflict_fighting_key(s.title, s.category)
+        if ckey is None:
+            continue
+        story_key = (s.asset, ckey, s.direction)
+        w = _signal_weight(s, now)
+        prev = best_by_conflict.get(story_key)
+        if prev is None:
+            best_by_conflict[story_key] = (w, id(s))
+        elif w > prev[0]:
+            dup_ids.add(prev[1])
+            best_by_conflict[story_key] = (w, id(s))
+        else:
+            dup_ids.add(id(s))
+    return dup_ids
+
+
 def _aggregate(signals: Sequence[WeightedSignal],
                now: datetime | None = None) -> dict:
     """Shared weighted-sum core. Returns raw totals and per-side items."""
@@ -1129,9 +1186,10 @@ def _aggregate(signals: Sequence[WeightedSignal],
 
     superseded = _superseded_signal_ids(signals)
     rumour_dups = _rumour_duplicate_ids(signals, now, superseded)
+    conflict_dups = _conflict_duplicate_ids(signals, now, superseded | rumour_dups)
 
     for s in signals:
-        if id(s) in superseded or id(s) in rumour_dups:
+        if id(s) in superseded or id(s) in rumour_dups or id(s) in conflict_dups:
             s.recency = 0.0
             s.final_weight = 0.0
             s.magnitude = 0.0
@@ -1176,6 +1234,7 @@ def _aggregate(signals: Sequence[WeightedSignal],
     burst_signals = [s for s in signals
                      if id(s) not in superseded
                      and id(s) not in rumour_dups
+                     and id(s) not in conflict_dups
                      and _passes_impact_gate(s)
                      and s.published_at is not None
                      and (now - _ensure_aware(s.published_at)).total_seconds() <= 900]

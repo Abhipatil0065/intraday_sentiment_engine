@@ -986,14 +986,15 @@ CATEGORY_FALLBACK: dict = {
 
 
 _OIL_GEOPOLITICAL_TERMS: tuple[str, ...] = (
-    # Oil / crude commodities & producer group
-    "oil", "crude", "brent", "wti", "opec", "opec+", "petroleum", "lng",
-    "gasoline", "diesel", "fuel",
-    # Major oil producers / regions
-    "iran", "iranian", "tehran", "saudi", "saudi arabia", "riyadh", "aramco",
-    "iraq", "iraqi", "kuwait", "uae", "abu dhabi", "qatar", "libya", "libyan",
-    "nigeria", "nigerian", "venezuela", "venezuelan", "russia", "russian",
-    "moscow", "kazakhstan", "guyana", "persian gulf", "gulf",
+    # Oil / crude commodities & producer group (NOT bare country names: a
+    # generic Ukraine/Russia/Iran battlefield report does not threaten oil
+    # unless production, infrastructure, or shipping is threatened).
+    "oil", "crude", "brent", "wti", "opec", "opec+", "aramco", "petroleum",
+    "lng", "gasoline", "diesel", "fuel",
+    "oil production", "crude production", "oil output", "crude output",
+    "oil export", "oil exports", "crude export", "crude exports",
+    "oil supply", "crude supply", "oil shipment", "oil shipments",
+    "oil revenue", "iranian crude", "iranian oil", "russian crude", "russian oil",
     # Oil / energy infrastructure
     "refinery", "refineries", "pipeline", "pipelines", "oil field", "oilfield",
     "oil terminal", "export terminal", "oil depot", "oil facility",
@@ -1003,24 +1004,187 @@ _OIL_GEOPOLITICAL_TERMS: tuple[str, ...] = (
     "hormuz", "strait of hormuz", "red sea", "suez", "bab el-mandeb",
     "bab al-mandab", "bosporus", "bosphorus", "shipping lane",
     "shipping route", "maritime route", "maritime transit", "tanker transit",
-    "oil transit",
+    "oil transit", "oil shipping", "crude shipping", "commercial shipping",
+    "naval blockade",
 )
 
-_GLUT_TEMPERED_RE = re.compile(
-    r"\b(?:tempers?|tempered|eases?|eased|avoids?|avoided|reduces?|reduced|"
-    r"shrinks?|shrank|smaller|fades?|faded)\b[^.;]{0,48}\b(?:glut|oversupply|surplus)\b",
+_NON_COMMERCIAL_SHIPPING_RE = re.compile(
+    r"\b(?:for\s+military\s+use|military\s+cargo|military\s+vessels?|warships?|naval\s+vessel)\b",
     re.IGNORECASE,
 )
 
-_OIL_GLUT_CORE_ONLY = frozenset({
-    "supply glut", "oversupply", "surplus", "oil glut", "gluts",
-})
+_MAJOR_ESCALATION_PREFIX_RE = re.compile(
+    r"\b(?:escalat\w*|widen(?:s|ed|ing)?|wider\s+war|broader\s+war|full[\s-]+scale|"
+    r"all[\s-]+out\s+war|declar(?:e[sd]?|ing)\s+war|declaration\s+of\s+war|"
+    r"inva(?:de[sd]?|ding|sion)|mobili[sz](?:e[sd]?|ing|ation)|martial\s+law|"
+    r"nuclear|chemical\s+weapons?|biological\s+weapons?|"
+    r"(?:cease[\s-]?fire|truce|talks)\s+(?:collaps\w*|breaks?\s+down|stalls?|stalled)|"
+    r"renewed\s+tensions|massive\s+(?:strikes?|attacks?|barrage)|heavy\s+bombardment|"
+    r"retaliatory\s+(?:strikes?|attacks?)|direct\s+(?:strikes?|attacks?)|"
+    r"(?:major|ground)\s+offensive|article\s+5)\b",
+    re.IGNORECASE,
+)
+
+_MAJOR_ESCALATION_TERMS: tuple[str, ...] = (
+    "nato", "sanctions", "embargo", "naval blockade", "blockade",
+    "coup", "assassination", "assassinated", "terror attack", "terrorist attack",
+    "terror attacks", "terrorist attacks",
+    "oil tanker", "oil tankers", "tanker attack", "tanker attacked",
+    "shadow fleet", "shadow-fleet", "hormuz", "strait of hormuz",
+    "red sea", "bab el-mandeb", "bab al-mandab",
+    "oil infrastructure", "energy infrastructure", "port infrastructure",
+    "refinery", "pipeline", "oil facility", "oil facilities",
+    "airport", "embassy",
+)
+
+_GEO_MARKET_LINK_TERMS: tuple[str, ...] = (
+    "gold", "xau", "xauusd", "silver", "xag", "xagusd",
+    "bitcoin", "btc", "btcusd", "s&p 500", "sp500", "nasdaq", "dow jones",
+    "equities", "stocks", "wall street", "oil", "crude", "brent", "wti",
+    "usoil", "opec", "lng", "treasuries", "treasury yields", "bond yields",
+    "dollar", "dxy", "fed", "fomc", "inflation", "cpi",
+    "safe haven", "safe-haven", "risk-off", "risk off", "risk appetite",
+    "investors", "traders", "commodity markets", "energy markets",
+    "financial markets", "stock market", "selloff", "sell-off",
+)
+
+_DEESCALATION_TERMS: tuple[str, ...] = (
+    "ceasefire", "cease-fire", "peace talks", "peace deal", "peace agreement",
+    "de-escalation", "de-escalate", "tension eases", "tensions ease",
+    "truce", "talks resume", "end war", "end the war",
+)
+
+_BATTLEFIELD_TERMS: tuple[str, ...] = (
+    "war", "conflict", "battlefield", "front line", "frontline",
+    "artillery", "shelling", "ammo depot", "ammunition depot",
+    "logistics center", "logistics centre", "cargo ship", "cargo ships",
+    "for military use", "troops", "forces", "soldiers", "battalion", "brigade",
+    "offensive", "defense ministry", "defence ministry",
+    "air defense", "air defence", "drone strike", "drone strikes", "drones hit",
+    "drone hits", "missile strike", "missile strikes", "missiles hit",
+    "airstrike", "airstrikes", "bombardment", "barrage", "clashes", "skirmish",
+    "black sea", "donetsk", "dnipropetrovsk", "belgorod", "kharkiv", "kyiv",
+    "ukraine", "russia", "iran", "gaza", "israel", "lebanon", "syria", "yemen",
+)
+
+_NON_GEO_MACRO_HINTS: tuple[str, ...] = (
+    "rate hike", "rate cut", "fomc", "fed", "ecb", "boe", "boj", "powell",
+    "cpi", "pce", "inflation", "payrolls", "jobs report", "jobless claims",
+    "gdp", "pmi", "etf", "banking crisis", "bank collapse", "bank fails",
+    "recession", "china demand", "industrial demand", "central bank buying",
+    "central bank selling", "real yields", "tips", "breakevens",
+    "mine strike", "smelter", "hack", "hacked", "bankrupt", "bankruptcy",
+    "opec", "eia", "inventories", "crude stocks", "output cuts", "raises output",
+)
+
+_ACTIVE_FIGHTING_TERMS: tuple[str, ...] = (
+    "war", "conflict", "fighting", "clashes", "skirmish", "shelling",
+    "artillery", "airstrike", "airstrikes", "missile strike", "missile strikes",
+    "drone strike", "drone strikes", "bombardment", "barrage", "invasion",
+    "retaliatory strike", "retaliatory strikes", "ceasefire collapse",
+    "ceasefire collapses", "talks collapse", "tanker attack", "tanker attacked",
+    "troops advance", "ammo depot", "logistics center", "military strike",
+    "military attack",
+)
 
 
 def has_oil_geopolitical_link(lowered: str) -> bool:
-    """True when geopolitical news involves an oil producer, infrastructure, or shipping route."""
+    """True when geopolitical news involves oil production, infrastructure, or shipping."""
     text = (lowered or "").lower()
+    if _NON_COMMERCIAL_SHIPPING_RE.search(text):
+        # Military-use cargo/warship stories only link to oil when an explicit
+        # energy commodity, infrastructure, or oil chokepoint term is present.
+        energy_terms = (
+            "oil", "crude", "brent", "wti", "opec", "opec+", "aramco", "lng",
+            "refinery", "refineries", "pipeline", "pipelines", "oil field",
+            "oilfield", "oil terminal", "oil depot", "oil facility",
+            "oil infrastructure", "energy infrastructure", "tanker", "tankers",
+            "hormuz", "strait of hormuz", "red sea", "bab el-mandeb",
+        )
+        return any(contains_plural(text, term) for term in energy_terms)
     return any(contains_plural(text, term) for term in _OIL_GEOPOLITICAL_TERMS)
+
+
+def is_major_geopolitical_escalation(text: str) -> bool:
+    """True for major geopolitical escalations that warrant precious-metal reaction."""
+    lowered = (text or "").lower()
+    if _MAJOR_ESCALATION_PREFIX_RE.search(lowered):
+        return True
+    if any(contains_plural(lowered, term) for term in _MAJOR_ESCALATION_TERMS):
+        return True
+    return False
+
+
+def has_geopolitical_market_link(text: str) -> bool:
+    """True when a geopolitical headline explicitly connects to markets or assets."""
+    lowered = (text or "").lower()
+    return any(contains_plural(lowered, term) for term in _GEO_MARKET_LINK_TERMS)
+
+
+def is_routine_battlefield_update(text: str) -> bool:
+    """True for routine battlefield / war updates with no new escalation or market link."""
+    lowered = (text or "").lower()
+    if not (_has_military_strike_or_attack(lowered) or _has_any(lowered, _BATTLEFIELD_TERMS)):
+        return False
+    if is_major_geopolitical_escalation(lowered):
+        return False
+    if _has_any(lowered, _DEESCALATION_TERMS):
+        return False
+    if has_geopolitical_market_link(lowered) or has_oil_geopolitical_link(lowered):
+        return False
+    if _has_any(lowered, _NON_GEO_MACRO_HINTS):
+        return False
+    return True
+
+
+def allows_precious_metal_geopolitics(text: str) -> bool:
+    """Gold and Silver react only to major new escalation (or explicit safe-haven context without routine fighting)."""
+    lowered = (text or "").lower()
+    if is_major_geopolitical_escalation(lowered):
+        return True
+    has_fighting_cues = (
+        _has_military_strike_or_attack(lowered)
+        or _has_any(lowered, _BATTLEFIELD_TERMS)
+    )
+    if not has_fighting_cues and _has_any(lowered, ("geopolitical", "geopolitical tension", "geopolitical tensions")):
+        return True
+    return False
+
+
+def conflict_fighting_key(text: str, category: NewsCategory | None = None) -> str | None:
+    """Canonical theater key so repeated reports on the same fighting count once."""
+    lowered = (text or "").lower()
+    has_fighting = (
+        _has_military_strike_or_attack(lowered)
+        or _has_any(lowered, _ACTIVE_FIGHTING_TERMS)
+    )
+    if not has_fighting:
+        return None
+    if _has_any(lowered, _DEESCALATION_TERMS) and not (
+        _has_military_strike_or_attack(lowered)
+        or _MAJOR_ESCALATION_PREFIX_RE.search(lowered)
+    ):
+        return None
+
+    if _has_any(lowered, (
+        "hormuz", "strait of hormuz", "red sea", "suez", "bab el-mandeb",
+        "bab al-mandab", "persian gulf", "iran", "iranian", "tehran",
+        "israel", "israeli", "gaza", "hamas", "hezbollah", "lebanon",
+        "syria", "yemen", "houthi", "houthis", "iraq", "riyadh", "saudi",
+        "middle east",
+    )):
+        return "CONFLICT_MIDDLE_EAST"
+    if _has_any(lowered, (
+        "ukraine", "ukrainian", "kyiv", "kiev", "russia", "russian", "moscow",
+        "donetsk", "dnipropetrovsk", "belgorod", "kharkiv", "odesa", "odessa",
+        "crimea", "black sea", "zaporizhzhia", "kursk", "donbas",
+    )):
+        return "CONFLICT_UKRAINE_RUSSIA"
+    if _has_any(lowered, (
+        "taiwan", "south china sea", "north korea", "pyongyang", "korean peninsula",
+    )):
+        return "CONFLICT_EAST_ASIA"
+    return "CONFLICT_GENERAL"
 
 
 def oil_tightness_allowed(lowered: str) -> bool:
@@ -1050,6 +1214,17 @@ def _has_any(lowered: str, phrases) -> bool:
     the wrong asset family.
     """
     return any(contains_plural(lowered, p) for p in phrases)
+
+
+_GLUT_TEMPERED_RE = re.compile(
+    r"\b(?:tempers?|tempered|eases?|eased|avoids?|avoided|reduces?|reduced|"
+    r"shrinks?|shrank|smaller|fades?|faded)\b[^.;]{0,48}\b(?:glut|oversupply|surplus)\b",
+    re.IGNORECASE,
+)
+
+_OIL_GLUT_CORE_ONLY = frozenset({
+    "supply glut", "oversupply", "surplus", "oil glut", "gluts",
+})
 
 
 def detect_event_types(text: str, category: NewsCategory) -> list:
@@ -1097,6 +1272,15 @@ def detect_event_types(text: str, category: NewsCategory) -> list:
         idx = next((i for i, e in enumerate(found) if e is EventType.STRONG_USD), len(found))
         found.insert(idx, EventType.GEOPOLITICAL_RISK)
 
+    if (
+        _has_any(lowered, _DEESCALATION_TERMS)
+        and not _has_military_strike_or_attack(lowered)
+        and not _MAJOR_ESCALATION_PREFIX_RE.search(lowered)
+    ):
+        found = [e for e in found if e is not EventType.GEOPOLITICAL_RISK]
+        if EventType.GEOPOLITICAL_DEESCALATION not in found:
+            found.append(EventType.GEOPOLITICAL_DEESCALATION)
+
     if (EventType.OIL_SUPPLY_TIGHTNESS not in found
             and _has_any(lowered, ("sanctions", "tightens sanctions", "new sanctions", "fresh wave of u.s. sanctions"))
             and has_oil_geopolitical_link(lowered)):
@@ -1126,6 +1310,10 @@ def detect_event_types(text: str, category: NewsCategory) -> list:
         fallback = CATEGORY_FALLBACK.get(category)
         if fallback is not None:
             found.append(fallback)
+    if is_routine_battlefield_update(lowered):
+        found = [e for e in found if e is not EventType.GEOPOLITICAL_RISK]
+        if not found:
+            found = [EventType.GENERAL_MACRO]
     return found
 
 
@@ -1183,6 +1371,14 @@ def resolve(text: str, category: NewsCategory,
                 priced_in_flag)
         return out
 
+    if is_routine_battlefield_update(lowered):
+        out: dict = {}
+        for asset in Asset:
+            out[asset] = ResolvedImpact(
+                asset, Direction.NEUTRAL, 0, 0.0, EventType.GENERAL_MACRO,
+                scale, priced_in_flag)
+        return out
+
     out = {}
     # Flow events carry their own sign from the flow wording (see _FLOW_*).
     flow_sign = _flow_sign(text)
@@ -1197,6 +1393,10 @@ def resolve(text: str, category: NewsCategory,
                     continue
                 if event_type is EventType.OIL_SUPPLY_TIGHTNESS and not oil_tightness_allowed(lowered):
                     continue
+            if (asset in (Asset.GOLD, Asset.SILVER)
+                    and event_type is EventType.GEOPOLITICAL_RISK
+                    and not allows_precious_metal_geopolitics(lowered)):
+                continue
             entry = transmission(event_type, asset)
             if entry.magnitude <= 0.0:
                 continue
