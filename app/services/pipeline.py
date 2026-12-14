@@ -614,6 +614,10 @@ def _prefilter_skip_reason(art: RawArticle, dedupe, is_fj: bool) -> str | None:
     """Return skip reason when an article does not need an LLM call."""
     if is_fj:
         return None
+    from app.analysis.event_clustering import is_correction_or_retraction
+
+    if is_correction_or_retraction(art.title):
+        return None
     if not dedupe.is_new_event:
         return "duplicate"
     from app.analysis import text_quality as tq
@@ -909,7 +913,13 @@ async def _ingest_article(art: RawArticle, session, stats: IngestStats,
     # Runs before any event/impact row is created, so a dropped article leaves
     # no cluster behind. Exempt: the FinancialJuice session reports (Section A)
     # are the prep/wrap boxes, not news, and the policy does not apply.
-    if not is_fj and not is_section_b_verdict(analysis, llm_used=llm_ok):
+    from app.analysis.event_clustering import is_correction_or_retraction
+
+    if (
+        not is_fj
+        and not is_correction_or_retraction(art.title)
+        and not is_section_b_verdict(analysis, llm_used=llm_ok)
+    ):
         _drop_low_impact_article(session, row, analysis, stats)
         return None
 
@@ -1454,8 +1464,23 @@ def _recompute_sentiment(session, stats: IngestStats, *,
     signals = _downweight_news_duplicating_calendar(signals)
 
     # Near-duplicate clustering at scoring time (item 1 fix)
-    # Collapse near-identical headlines within a 30-minute window across sources
-    from app.analysis.event_clustering import cluster_signals
+    # Corrections/retractions supersede older matching stories before clustering.
+    from app.analysis.event_clustering import (
+        cluster_signals,
+        is_correction_or_retraction,
+        supersede_corrected_signals,
+    )
+
+    extra_retractions = [
+        (
+            r.title,
+            _make_aware(r.published_at_utc),
+            (r.event_links[0].event.event_key if r.event_links else ""),
+        )
+        for r in rows
+        if is_correction_or_retraction(r.title) and r.published_at_utc is not None
+    ]
+    signals = supersede_corrected_signals(signals, extra_retractions=extra_retractions)
     signals = cluster_signals(signals, window_hours=0.5)
 
     # TASK 1: persist the weight the aggregation actually summed. Writing this

@@ -386,6 +386,43 @@ def _apply_geopolitical_guards(result: ArticleAnalysis, text: str) -> None:
             )
 
 
+def _apply_negation_and_denial_guards(result: ArticleAnalysis, text: str) -> None:
+    """Enforce deterministic rumour-verification, denied-report, and reversed-expectation guards."""
+    from app.analysis import text_quality as tq
+    from app.analysis.transmission_map import resolve as resolve_tm
+
+    if detect_verification(text) is Verification.UNVERIFIED:
+        result.verification = Verification.UNVERIFIED
+
+    if tq.is_denied_report(text):
+        result.verification = Verification.UNVERIFIED
+        for impact in result.assets:
+            if impact.direction is not Direction.NEUTRAL:
+                impact.direction = Direction.NEUTRAL
+                impact.strength = ImpactStrength.LOW
+                impact.transmission = _transmission_for(impact.asset, Direction.NEUTRAL)
+                impact.reason = f"Denied rumour or report -> NEUTRAL for {impact.asset.value}."
+        return
+
+    _, reversed_names = tq.detect_reversed_expectations(text)
+    if not reversed_names or not result.assets:
+        return
+    resolved = resolve_tm(text, result.category)
+    for impact in result.assets:
+        expected = resolved.get(impact.asset)
+        if expected is None or expected.direction is Direction.NEUTRAL:
+            continue
+        if (
+            impact.direction in (Direction.BULLISH, Direction.BEARISH)
+            and impact.direction is not expected.direction
+        ):
+            impact.direction = expected.direction
+            impact.transmission = _transmission_for(impact.asset, expected.direction)
+            impact.reason = (
+                f"Reversed expectation -> {expected.direction.value} for {impact.asset.value}."
+            )
+
+
 def heuristic_analyze(title: str, body: str = "",
                       published_at=None) -> ArticleAnalysis:
     """
@@ -451,6 +488,7 @@ def heuristic_analyze(title: str, body: str = "",
     _apply_release_surprise(result, text)
     _apply_geopolitical_guards(result, text)
     _apply_equity_rules(result, text)
+    _apply_negation_and_denial_guards(result, text)
     _apply_market_status_labels(result, published_at)
 
     result.relevance_score = max((a.relevance for a in result.assets), default=0.0)
@@ -525,7 +563,19 @@ sovereign sanctions) STILL score. Keep "event_title" canonical per conflict \
 theater so repeated reports on the same fighting can be deduplicated.
 10. Only intraday / day-trading relevance for TODAY. Ignore long-term, monthly \
 or yearly implications.
-11. If the item is an unconfirmed rumour, mark verification UNVERIFIED.
+11. NEGATION, REVERSALS, DENIALS & CORRECTIONS:
+   - Reversed expectations MUST score the actual opposite meaning, NOT the bare
+     keyword (e.g. "rate cut hopes fade" -> HAWKISH = BEARISH gold/silver/BTC/equity;
+     "ceasefire talks collapse" -> GEOPOLITICAL RISK = BULLISH gold/silver/oil if
+     energy threatened, BEARISH equity; "stimulus hopes fade" -> BEARISH silver/oil/equity;
+     "OPEC cut deal collapses" -> BEARISH USOIL; "ETF approval hopes fade" -> BEARISH BTC).
+   - Explicitly denied rumours or false/refuted reports ("Fed denies report...",
+     "US denies any ships hit", "denies rumour", "refutes claim"): score NEUTRAL
+     (magnitude 0.0) for all mentioned assets.
+   - Corrections or retractions ("CORRECTED:", "CORRECTION:", "RETRACTED:"): judge
+     only the corrected or retracted reality (NEUTRAL if retracted/withdrawn).
+   - Rumours and hedged modal items ("may", "could", "might", "reportedly",
+     "sources say", "rumour") MUST set verification to "UNVERIFIED".
 12. Never invent numbers, prices or data not present in the text.
 13. NEWS-ONLY HARD RULE: Do NOT score price moves alone, price ratios (gold/silver \
 ratio), VIX or Fear & Greed gauges, chart/technical levels (SMA, RSI, VWAP, \
@@ -708,6 +758,7 @@ async def llm_analyze(title: str, body: str = "",
         _apply_release_surprise(result, f"{title} {body}")
         _apply_geopolitical_guards(result, f"{title} {body}")
         _apply_equity_rules(result, f"{title} {body}")
+        _apply_negation_and_denial_guards(result, f"{title} {body}")
         _apply_market_status_labels(result, published_at)
 
         # Step 2 safeguard: pure price/chart/ratio/VIX/options items with no

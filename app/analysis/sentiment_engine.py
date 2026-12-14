@@ -973,10 +973,16 @@ def _signal_weight(s: WeightedSignal, now: datetime | None) -> float:
     # Task 3: verification comes from the headline. Unverified/rumor items
     # (e.g. "may", "reportedly", "sources say") weigh less; confirmed items
     # are slightly boosted. Named multipliers, one application each.
+    from app.analysis import text_quality as tq
+
     if detect_verification(s.title) is Verification.UNVERIFIED:
         tier *= RUMOR_MULTIPLIER
     elif detect_verification(s.title) is Verification.CONFIRMED:
-        tier *= CONFIRMED_BOOST
+        cert = tq.certainty_multiplier(s.title)
+        if cert < 1.0:
+            tier *= min(RUMOR_MULTIPLIER, cert)
+        else:
+            tier *= CONFIRMED_BOOST
 
     # Earnings mega-cap / unnamed multiplier (Item 6).
     # Detect event types from the headline and category.

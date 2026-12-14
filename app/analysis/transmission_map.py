@@ -112,6 +112,7 @@ class EventType(str, Enum):
     CRYPTO_LIQUIDATION = "CRYPTO_LIQUIDATION"
     CRYPTO_HACK = "CRYPTO_HACK"
     CHINA_DEMAND = "CHINA_DEMAND"
+    WEAK_CHINA_DEMAND = "WEAK_CHINA_DEMAND"
     INDUSTRIAL_DEMAND = "INDUSTRIAL_DEMAND"
     COMMODITY_SUPPLY = "COMMODITY_SUPPLY"
     # Oil-specific mechanisms. Kept separate from COMMODITY_SUPPLY because crude
@@ -1037,7 +1038,7 @@ _MAJOR_ESCALATION_PREFIX_RE = re.compile(
     r"all[\s-]+out\s+war|declar(?:e[sd]?|ing)\s+war|declaration\s+of\s+war|"
     r"inva(?:de[sd]?|ding|sion)|mobili[sz](?:e[sd]?|ing|ation)|martial\s+law|"
     r"nuclear|chemical\s+weapons?|biological\s+weapons?|"
-    r"(?:cease[\s-]?fire|truce|talks)\s+(?:collaps\w*|breaks?\s+down|stalls?|stalled)|"
+    r"(?:cease[\s-]?fire|truce|peace|diplomatic)\s+(?:talks?|deal|hopes?|agreement)?\s*(?:collaps\w*|breaks?\s+down|falls?\s+apart|fails?|failed|shatter\w*|stalls?|stalled)|"
     r"renewed\s+tensions|massive\s+(?:strikes?|attacks?|barrage)|heavy\s+bombardment|"
     r"retaliatory\s+(?:strikes?|attacks?)|direct\s+(?:strikes?|attacks?)|"
     r"(?:major|ground)\s+offensive|article\s+5)\b",
@@ -1268,14 +1269,29 @@ def detect_event_types(text: str, category: NewsCategory) -> list:
     """
     from app.analysis.event_polarity import resolve_all
     from app.analysis.text_quality import (
+        detect_reversed_expectations,
+        is_denied_report,
         is_pure_price_derived,
         neutralise_on_negation,
         strip_fx_pair_quotes,
     )
 
-    cleaned = strip_fx_pair_quotes(neutralise_on_negation(text or ""))
+    if is_denied_report(text or ""):
+        return [EventType.GENERAL_MACRO]
+
+    text_for_cues, reversed_names = detect_reversed_expectations(text or "")
+    cleaned = strip_fx_pair_quotes(neutralise_on_negation(text_for_cues))
     lowered = cleaned.lower()
     found = []
+    reversed_events: set[EventType] = set()
+    for ev_name in reversed_names:
+        try:
+            ev_obj = EventType(ev_name)
+        except ValueError:
+            continue
+        reversed_events.add(ev_obj)
+        if ev_obj not in found:
+            found.append(ev_obj)
     for event_type, any_of, qualifier in EVENT_SIGNALS:
         if qualifier and not _has_any(lowered, qualifier):
             continue
@@ -1293,6 +1309,7 @@ def detect_event_types(text: str, category: NewsCategory) -> list:
 
     if (
         _has_any(lowered, _DEESCALATION_TERMS)
+        and EventType.GEOPOLITICAL_RISK not in reversed_events
         and not _has_military_strike_or_attack(lowered)
         and not _MAJOR_ESCALATION_PREFIX_RE.search(lowered)
     ):
@@ -1355,8 +1372,22 @@ def resolve(text: str, category: NewsCategory,
     DRIVER_RANKINGS in config) scales the contribution - top driver = 1.0,
     second = 0.9, etc. Applied ONCE in the weight path.
     """
-    from app.analysis.text_quality import neutralise_on_negation
+    from app.analysis.text_quality import is_denied_report, neutralise_on_negation
     from app.config import DRIVER_RANKINGS
+
+    if is_denied_report(text or ""):
+        return {
+            asset: ResolvedImpact(
+                asset,
+                Direction.NEUTRAL,
+                0,
+                0.0,
+                EventType.GENERAL_MACRO,
+                0.0,
+                False,
+            )
+            for asset in Asset
+        }
 
     event_types = detect_event_types(text, category)
 

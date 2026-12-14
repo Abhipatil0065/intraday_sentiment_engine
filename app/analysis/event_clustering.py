@@ -376,6 +376,8 @@ def cluster_signals(signals: list, window_hours: float = 0.5) -> list:
     if not signals:
         return []
 
+    signals = supersede_corrected_signals(signals)
+
     # Group by asset first
     by_asset: dict = {}
     for s in signals:
@@ -651,3 +653,115 @@ class EventClusterer:
         """Rebuild the index from already-stored articles after a restart."""
         for title in titles:
             self.match(title, published_at, now=published_at)
+
+
+_CORRECTION_RETRACTION_RE = re.compile(
+    r"(?:^\s*(?:corrected|correction|retracted|retraction|withdrawn|erratum|"
+    r"corrigendum|clarification|killed|fix)\s*[:\-])|"
+    r"\b(?:retracts?|retracted|retracting|withdraws?|withdrawn|withdrawing|"
+    r"rescinds?|rescinded|revises?\s+earlier|corrects?\s+earlier)\b|"
+    r"\bearlier\s+(?:report|headline|story|item|post|tweet)\b[^.;]{0,50}?\b"
+    r"(?:wrong|erroneous|incorrect|inaccurate|withdrawn|retracted|compromised|hacked)\b",
+    re.IGNORECASE,
+)
+
+_CORRECTION_BOILERPLATE = frozenset({
+    "corrected", "correction", "retracted", "retraction", "withdrawn",
+    "withdraw", "withdraws", "retract", "retracts", "erratum", "corrigendum",
+    "clarification", "earlier", "previous", "headline", "story", "item",
+    "report", "reports", "revises", "revised", "instead", "erroneous",
+    "incorrect", "wrong", "update", "updated", "rescinded", "rescinds",
+    "compromised", "account", "unchanged",
+})
+
+
+def is_correction_or_retraction(title: str) -> bool:
+    """True when a headline explicitly corrects or retracts an earlier report."""
+    return bool(_CORRECTION_RETRACTION_RE.search(title or ""))
+
+
+def _correction_tokens(title: str) -> set[str]:
+    return {t for t in normalise_tokens(title) if t not in _CORRECTION_BOILERPLATE}
+
+
+def _aware_utc(dt: datetime | None) -> datetime:
+    if dt is None:
+        return datetime.min.replace(tzinfo=timezone.utc)
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def _correction_matches_original(
+    c_tokens: set[str],
+    c_ents: set[str],
+    c_key: str,
+    c_ts: datetime,
+    o,
+) -> bool:
+    o_ts = _aware_utc(getattr(o, "published_at", None))
+    if c_ts < o_ts:
+        return False
+    o_key = _event_identity(o)
+    if c_key and o_key and c_key == o_key:
+        return True
+    o_tokens = _correction_tokens(getattr(o, "title", ""))
+    o_ents = extract_entities(getattr(o, "title", ""))
+    if not c_tokens or not o_tokens:
+        return False
+    overlap = c_tokens & o_tokens
+    if len(overlap) < 2:
+        return False
+    contain = len(overlap) / max(1, min(len(c_tokens), len(o_tokens)))
+    return contain >= 0.35 or (bool(c_ents & o_ents) and len(overlap) >= 2)
+
+
+def supersede_corrected_signals(
+    signals: Sequence[WeightedSignal],
+    extra_retractions: Sequence[tuple[str, datetime | None, str]] = (),
+) -> list[WeightedSignal]:
+    """
+    Replace older original signals superseded by a newer correction or retraction.
+
+    Matches across all assets for the retracted/corrected story so an erroneous
+    headline is removed even on assets where the retraction itself is NEUTRAL.
+    """
+    if not signals:
+        return []
+
+    descriptors: list[tuple[set[str], set[str], str, datetime]] = []
+    for s in signals:
+        title = getattr(s, "title", "") or ""
+        if is_correction_or_retraction(title):
+            descriptors.append((
+                _correction_tokens(title),
+                extract_entities(title),
+                _event_identity(s),
+                _aware_utc(getattr(s, "published_at", None)),
+            ))
+    for r_title, r_dt, r_key in extra_retractions or ():
+        if is_correction_or_retraction(r_title):
+            descriptors.append((
+                _correction_tokens(r_title),
+                extract_entities(r_title),
+                (r_key or "").strip(),
+                _aware_utc(r_dt),
+            ))
+
+    if not descriptors:
+        return list(signals)
+
+    kept: list[WeightedSignal] = []
+    for s in signals:
+        title = getattr(s, "title", "") or ""
+        if is_correction_or_retraction(title):
+            kept.append(s)
+            continue
+        if any(
+            _correction_matches_original(c_toks, c_ents, c_key, c_ts, s)
+            for c_toks, c_ents, c_key, c_ts in descriptors
+        ):
+            log.debug("Superseded original signal %r by correction/retraction", title[:80])
+            continue
+        kept.append(s)
+    return kept

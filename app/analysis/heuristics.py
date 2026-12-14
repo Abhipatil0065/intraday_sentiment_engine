@@ -130,5 +130,7 @@ PREP_CUES = ["market prep", "session prep", "preview", "what to watch", "ahead o
 WRAP_CUES = ["market wrap", "session wrap", "recap", "what moved", "closing bell",
              "session recap", "market close", "end of session", "roundup",
              "close:", "wrap:", "review of the session", "what changed"]
-RUMOR_CUES = ["report:", "rumor", "rumour", "sources say", "people familiar",
-              "unconfirmed", "allegedly", "leak", "not yet confirmed", "may"]
+RUMOR_CUES = ["report:", "rumor", "rumour", "rumors", "rumours", "sources say",
+              "source says", "people familiar", "reportedly", "unconfirmed",
+              "allegedly", "leak", "not yet confirmed", "speculation",
+              "speculated", "may"]

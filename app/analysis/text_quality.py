@@ -112,12 +112,169 @@ def neutralise_on_negation(text: str) -> str:
         return text
     out = text
     for negator, targets in NEGATION_RULES:
+        if not targets:
+            out = re.sub(
+                rf"(?<!\w){re.escape(negator)}(?!\w)",
+                " ", out, flags=re.IGNORECASE,
+            )
+            continue
         for target in targets:
             out = re.sub(
                 rf"(?<!\w){re.escape(negator)}\s+[^.;]{{0,40}}?{re.escape(target)}(?!\w)",
                 " ", out, flags=re.IGNORECASE,
             )
     return out
+
+
+# --------------------------------------------------------------------------
+# 1b. DENIED RUMOURS / REPORTS & REVERSED EXPECTATIONS
+# --------------------------------------------------------------------------
+_DENIED_REPORT_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(
+        r"\b(?:denies|denied|deny|refutes?|refuted|dismiss(?:es|ed)?|debunks?|debunked|rubbish(?:es|ed)?)\s+"
+        r"(?:any\s+|the\s+|media\s+|false\s+|unfounded\s+|earlier\s+|latest\s+)?(?:rumou?rs?|reports?|claims?|speculation|allegations?|story|stories)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:rejects?|rejected)\s+(?:any\s+|the\s+|media\s+|false\s+|unfounded\s+)?(?:rumou?rs?|reports?|speculation|allegations?)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:rumou?rs?|reports?|speculation|allegations?)\s+(?:of\b[^.;]{0,60}?\s+)?(?:has\s+been\s+|have\s+been\s+|was\s+|were\s+|is\s+|are\s+)?(?:denied|refuted|dismissed|debunked|false|unfounded|baseless|untrue)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:denies|denied|deny)\s+(?:any\s+(?:ships?|tankers?|vessels?|facilities?|refiner(?:y|ies)|strikes?|attacks?|hits?|involvement|plan|plans|talks?|cut|cuts|hike|hikes|freeze|hack)|"
+        r"that\s+(?:it|they|any|the)\b|plans?\s+(?:to|for)\b|preparing\s+(?:to|an?)\b|report(?:s|edly)?\s+(?:it|of|that)\b)",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:false|unfounded|baseless|fabricated)\s+(?:rumou?r|report|claim)s?\b|"
+        r"\bno\s+truth\s+to\b[^.;]{0,40}\b(?:rumou?rs?|reports?|claims?)\b",
+        re.IGNORECASE,
+    ),
+)
+
+_REVERSED_EXPECTATION_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
+    # Dovish rate-cut / pivot expectations fading or collapsing -> HAWKISH_POLICY
+    (
+        re.compile(
+            r"\b(?:(?:fed|fomc|ecb|boe|boj|central\s+bank)\s+)?(?:rate\s+cuts?|cuts?\s+to\s+rates?|interest\s+rate\s+cuts?|fed\s+pivot|policy\s+easing|rate[- ]cut)\s+"
+            r"(?:hopes?|bets?|odds?|expectations?|wagers?)\s+"
+            r"(?:fade|fades|faded|fading|collapse|collapses|collapsed|evaporate|evaporates|evaporated|vanish(?:es|ed)?|cool|cools|cooled|dim|dims|dimmed|erode|erodes|eroded|recede|recedes|receded|dashed|crumble|crumbled)\b"
+            r"|\bhopes?\s+(?:of|for)\s+(?:a\s+|an\s+|more\s+|near-term\s+|early\s+)?(?:fed\s+|ecb\s+|boe\s+|boj\s+)?(?:rate\s+cuts?|cuts?|easing|pivot)\s+"
+            r"(?:fade|fades|faded|fading|collapse|collapses|collapsed|evaporate|dim|vanish|dashed|recede)\b"
+            r"|\b(?:pare|pares|pared|paring|dial|dials|dialed|scaling)\s+back\s+(?:rate\s+cut|cut|easing)\s+(?:bets?|hopes?|expectations?|wagers?)\b"
+            r"|\bpric(?:e|es|ed|ing)\s+out\s+(?:a\s+|fed\s+|ecb\s+|boe\s+)?rate\s+cuts?\b",
+            re.IGNORECASE,
+        ),
+        "HAWKISH_POLICY",
+    ),
+    # Hawkish rate-hike expectations fading or collapsing -> DOVISH_POLICY
+    (
+        re.compile(
+            r"\b(?:(?:fed|fomc|ecb|boe|boj|central\s+bank)\s+)?(?:rate\s+hikes?|rate\s+raises?|hiking|tightening)\s+"
+            r"(?:hopes?|fears?|bets?|odds?|expectations?)\s+"
+            r"(?:fade|fades|faded|fading|collapse|collapses|collapsed|ease|eases|eased|recede|recedes|receded|cool|cools|cooled|evaporate|vanish(?:es|ed)?|dashed)\b"
+            r"|\b(?:hopes?|fears?)\s+(?:of|for)\s+(?:a\s+|an\s+|another\s+|more\s+)?(?:fed\s+|ecb\s+|boe\s+|boj\s+)?(?:rate\s+hikes?|tightening)\s+"
+            r"(?:fade|fades|faded|collapse|collapses|collapsed|ease|eases|eased|recede|cool|dashed)\b",
+            re.IGNORECASE,
+        ),
+        "DOVISH_POLICY",
+    ),
+    # De-escalation / ceasefire / peace talks collapsing or failing -> GEOPOLITICAL_RISK
+    (
+        re.compile(
+            r"\b(?:ceasefire|cease-fire|truce|peace\s+(?:talks?|deal|agreement|process)|diplomatic\s+(?:talks?|process)|hostage\s+talks?|nuclear\s+talks?)\s+"
+            r"(?:talks?\s+|deal\s+|hopes?\s+|efforts?\s+)?"
+            r"(?:collapse|collapses|collapsed|collapsing|fail|fails|failed|breaks?\s+down|broke\s+down|broken\s+down|falls?\s+apart|fell\s+apart|shatter(?:s|ed)?|scuttled|implode|implodes|imploded|fade|fades|faded|stall|stalls|stalled)\b"
+            r"|\b(?:collapse|breakdown|failure)\s+of\s+(?:the\s+)?(?:ceasefire|cease-fire|truce|peace\s+(?:talks?|deal)|diplomatic\s+talks?)\b",
+            re.IGNORECASE,
+        ),
+        "GEOPOLITICAL_RISK",
+    ),
+    # China / fiscal stimulus expectations fading or scrapped -> WEAK_CHINA_DEMAND
+    (
+        re.compile(
+            r"\b(?:china|chinese|beijing|fiscal|economic)?\s*stimulus\s+"
+            r"(?:hopes?|bets?|expectations?|plan|package|talks?|deal)\s+"
+            r"(?:fade|fades|faded|fading|collapse|collapses|collapsed|disappoint|disappoints|disappointed|stall|stalls|stalled|dashed|vanish(?:es|ed)?|evaporate|scrapped|shelved|delayed)\b"
+            r"|\b(?:delays?|drops?|scraps?|abandons?|scales?\s+back|withholds?)\s+(?:china\s+|chinese\s+|beijing\s+|fiscal\s+|major\s+)?stimulus(?:\s+(?:package|plan|support))?\b",
+            re.IGNORECASE,
+        ),
+        "WEAK_CHINA_DEMAND",
+    ),
+    # OPEC / supply cut deals collapsing or cut hopes fading -> OIL_SUPPLY_GLUT
+    (
+        re.compile(
+            r"\b(?:opec\+?|oil|crude|output|production|supply)\s+(?:output\s+|production\s+|supply\s+)?cuts?\s+"
+            r"(?:deal|talks?|plan|pact|agreement|hopes?|bets?)\s+"
+            r"(?:collapse|collapses|collapsed|collapsing|fade|fades|faded|fail|fails|failed|falls?\s+apart|fell\s+apart|scrapped|abandoned|dashed)\b"
+            r"|\b(?:hopes?|talks?)\s+(?:of|for)\s+(?:an?\s+)?(?:opec\+?\s+)?(?:output|production|supply)\s+cuts?\s+(?:fade|fades|faded|collapse|collapses|collapsed|fail)\b",
+            re.IGNORECASE,
+        ),
+        "OIL_SUPPLY_GLUT",
+    ),
+    # OPEC output hike / supply glut fears fading -> OIL_SUPPLY_TIGHTNESS
+    (
+        re.compile(
+            r"\b(?:opec\+?\s+)?(?:output|production|supply)\s+(?:hike|boost|increase)\s+"
+            r"(?:plan|deal|hopes?|fears?|talks?)\s+"
+            r"(?:collapse|collapses|collapsed|fade|fades|faded|scrapped|shelved)\b"
+            r"|\b(?:oil|crude|supply)\s+(?:glut|oversupply|surplus)\s+(?:fears?|concerns?|expectations?)\s+(?:fade|fades|faded|ease|eases|eased|recede)\b",
+            re.IGNORECASE,
+        ),
+        "OIL_SUPPLY_TIGHTNESS",
+    ),
+    # Bitcoin / crypto ETF approval hopes fading or rejected -> REGULATION_CLAMP
+    (
+        re.compile(
+            r"\b(?:spot\s+)?(?:bitcoin|btc|crypto)\s+etf\s+(?:approval\s+)?(?:hopes?|odds?|bets?)\s+"
+            r"(?:fade|fades|faded|fading|collapse|collapses|collapsed|dim|dimmed|dashed|evaporate|vanish)\b"
+            r"|\b(?:sec|cftc|regulators?)\s+(?:rejects?|rejected|denies?|denied|blocks?|blocked|halted)\s+(?:spot\s+)?(?:bitcoin|btc|crypto)\s+etf(?:\s+applications?)?\b",
+            re.IGNORECASE,
+        ),
+        "REGULATION_CLAMP",
+    ),
+    # Disinflation / cool-inflation hopes fading -> HOT_INFLATION
+    (
+        re.compile(
+            r"\b(?:disinflation|cool(?:ing)?\s+inflation)\s+(?:hopes?|bets?|expectations?|trend)\s+"
+            r"(?:fade|fades|faded|collapse|collapses|collapsed|stall|stalls|stalled|evaporate|dashed)\b",
+            re.IGNORECASE,
+        ),
+        "HOT_INFLATION",
+    ),
+    # Recession fears fading -> RISK_ON
+    (
+        re.compile(
+            r"\brecession\s+(?:fears?|risks?|concerns?)\s+(?:fade|fades|faded|ease|eases|eased|recede|recedes|receded|abate)\b",
+            re.IGNORECASE,
+        ),
+        "RISK_ON",
+    ),
+)
+
+
+def is_denied_report(text: str) -> bool:
+    """True when the headline reports an explicitly denied rumour or false/refuted report."""
+    if not text:
+        return False
+    return any(pat.search(text) for pat in _DENIED_REPORT_PATTERNS)
+
+
+def detect_reversed_expectations(text: str) -> tuple[str, list[str]]:
+    """Replace reversed expectation clauses with blanks and return implied EventType names."""
+    if not text:
+        return ("", [])
+    cleaned = text
+    events: list[str] = []
+    for pat, ev_name in _REVERSED_EXPECTATION_RULES:
+        if pat.search(cleaned):
+            cleaned = pat.sub(" ", cleaned)
+            if ev_name not in events:
+                events.append(ev_name)
+    return (cleaned, events)
 
 
 # --------------------------------------------------------------------------
@@ -375,6 +532,7 @@ def analyse(text: str) -> dict:
     """One call returning every text-quality verdict for a headline."""
     return {
         "negated": negation_applies(text),
+        "denied_report": is_denied_report(text),
         "price_action": is_price_action(text),
         "certainty": certainty_multiplier(text),
         "priced_in": priced_in_multiplier(text),

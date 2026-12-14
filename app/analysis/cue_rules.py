@@ -353,8 +353,12 @@ def detect_direction(text: str, equity: bool = False,
     """
     from app.analysis import text_quality as tq
 
-    # A negated cue must not score: "rules out a rate cut" is not a rate cut.
-    scored = tq.neutralise_on_negation(text)
+    if tq.is_denied_report(text):
+        return Direction.NEUTRAL
+
+    # Reversed expectations and negated cues must not score literally.
+    rev_cleaned, _ = tq.detect_reversed_expectations(text)
+    scored = tq.neutralise_on_negation(rev_cleaned)
 
     bull = score_cues(scored, BULLISH_CUES, session=session)
     bear = score_cues(scored, BEARISH_CUES, session=session)
