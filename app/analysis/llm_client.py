@@ -25,10 +25,11 @@ from app.logging_conf import get_logger
 
 log = get_logger(__name__)
 
-# Per-call timeout for a single LLM classification request. 30s ceiling so a
-# single failing article cannot stall the tick. The circuit breaker will
-# skip LLM entirely after 3 consecutive 503s/timeouts.
-LLM_CALL_TIMEOUT_SECONDS: int = 35
+# Per-call timeout for a single LLM classification request. Reasoning models
+# (e.g. Nemotron-3 Ultra) can need well over 35s under load; 60s keeps a single
+# slow article from timing out while the circuit breaker still protects against
+# a dead endpoint.
+LLM_CALL_TIMEOUT_SECONDS: int = 60
 
 _SEMAPHORE: asyncio.Semaphore | None = None
 _CLIENT: httpx.AsyncClient | None = None

@@ -46,9 +46,10 @@ log = get_logger(__name__)
 
 MAX_BODY_CHARS = 2000
 
-# Per-article LLM wall-clock budget. One article that hangs cannot stall the
-# entire tick: after this many seconds the classifier falls back to heuristics.
-LLM_PER_ARTICLE_TIMEOUT = 40
+# Per-article LLM wall-clock budget. Reasoning models can need well over 40s
+# under load; 60s keeps a single slow article from stalling while the circuit
+# breaker still protects against a dead endpoint.
+LLM_PER_ARTICLE_TIMEOUT = 60
 
 # Max concurrent LLM calls per tick. Keeps the event loop responsive and
 # respects provider rate limits.

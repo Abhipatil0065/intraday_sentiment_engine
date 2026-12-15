@@ -137,6 +137,15 @@ HEALTH_STALE_MINUTES = 15
 # the ~120s budget even when the LLM endpoint is degraded.
 LLM_BATCH_LIMIT = 15
 
+# Background LLM worker: processes queued articles asynchronously so the cycle
+# never waits on the model. The cycle saves a heuristic (keyword) result and
+# queues the article; the worker calls the LLM and replaces the provisional
+# verdict. Never counted twice - stats are recorded once when the LLM result
+# lands.
+_LLM_WORKER_QUEUE: asyncio.Queue | None = None
+_LLM_WORKER_TASK: asyncio.Task | None = None
+_LLM_WORKER_STARTED = False
+
 # Source-quality tiers, ordered best-first. The priority sort below uses this to
 # rank a batch before the LLM cap is applied, so the 15 most trustworthy /
 # freshest articles get model attention and the tail falls back to heuristics.
@@ -215,7 +224,13 @@ def _priority_sort_articles(articles: list, *, now: datetime | None = None) -> l
         is_stale = 0 if (pub_ts > 0.0 and (ref_epoch - pub_ts) <= cutoff_sec) else 1
         cat = detect_category(title)
         imp = detect_importance(title, cat)
-        imp_rank = _PRIORITY_IMPORTANCE_RANK.get(imp, 2)
+        # Central bank decisions rank at least as high as a signal or preview
+        # of one: a CENTRAL_BANK headline sorts at VERY_HIGH level even when
+        # detect_importance returns only HIGH (e.g. "Fed holds rates steady").
+        if cat is NewsCategory.CENTRAL_BANK:
+            imp_rank = 0  # VERY_HIGH
+        else:
+            imp_rank = _PRIORITY_IMPORTANCE_RANK.get(imp, 2)
         ts_rank = -pub_ts if pub_ts > 0.0 else 999.0
         return (is_stale, imp_rank, quality_rank, ts_rank, title.lower())
 
@@ -930,38 +945,46 @@ async def _ingest_article(art: RawArticle, session, stats: IngestStats,
         and _is_stale_for_llm(published, now_utc)
     ):
         prefilter_kind = "stale"
-    effective_use_llm = bool(use_llm and prefilter_kind is None)
+
+    # Always compute a heuristic (keyword) result first - this is the
+    # provisional verdict the dashboard shows immediately.
+    from app.analysis.news_classifier import heuristic_analyze
+    heuristic_result = heuristic_analyze(art.title, art.body)
+
+    llm_ok = False
+    effective_use_llm = False
+
     if prefilter_kind is not None:
-        from app.analysis.news_classifier import heuristic_analyze
-
-        analysis = heuristic_analyze(art.title, art.body)
-        analysis.note = (
-            "Duplicate event skipped LLM; heuristic used."
-            if prefilter_kind == "duplicate"
-            else (
-                "Stale backlog skipped LLM; heuristic used."
-                if prefilter_kind == "stale"
-                else "Irrelevant/pure-price item skipped LLM; heuristic used."
-            )
-        )
-        llm_ok = False
-        skip_reason = "prefilter"
-    elif effective_use_llm:
-        if llm_slot_used is not None:
-            llm_slot_used.append(True)
-        pre_map = _PRECOMPUTED_LLM.get()
-        pre_hit = pre_map.get(art.guid) if pre_map is not None else None
-        if pre_hit is not None:
-            analysis, llm_ok, skip_reason = pre_hit
-        else:
+        if prefilter_kind == "stale":
+            # Stale backlog is queued for background LLM (not skipped outright)
+            # so the overflow queue can pick it up later.
+            heuristic_result.note = "Stale backlog queued for LLM; heuristic provisional."
+            skip_reason = "batch_cap"
+        elif prefilter_kind == "duplicate":
+            heuristic_result.note = "Duplicate event skipped LLM; heuristic used."
+            skip_reason = "prefilter"
+        else:  # "irrelevant"
+            heuristic_result.note = "Irrelevant/pure-price item skipped LLM; heuristic used."
+            skip_reason = "prefilter"
+        analysis = heuristic_result
+    elif use_llm:
+        # Passed prefilter and LLM is enabled: attempt a synchronous model call.
+        # When called from run_once, use_llm=False after the batch cap so the
+        # cycle never blocks on more than LLM_BATCH_LIMIT model calls.
+        try:
+            if llm_slot_used is not None:
+                llm_slot_used.append(True)
             analysis, llm_ok, skip_reason = await analyze_article(art.title, art.body)
+        except Exception:  # noqa: BLE001 - fallback is mandatory
+            analysis = heuristic_result
+            llm_ok = False
+            skip_reason = "error"
+        effective_use_llm = llm_ok
     else:
-        from app.analysis.news_classifier import heuristic_analyze
-
-        analysis = heuristic_analyze(art.title, art.body)
-        analysis.note = "LLM batch cap reached; heuristic provisional (queued for LLM)."
-        llm_ok = False
+        # LLM disabled or cycle mode: queue for background LLM.
+        heuristic_result.note = "Queued for LLM; heuristic provisional."
         skip_reason = "batch_cap"
+        analysis = heuristic_result
     for asset_analysis in getattr(analysis, "assets", ()):
         asset_analysis.market_label = T.market_status_label(asset_analysis.asset, published)
 
@@ -982,18 +1005,18 @@ async def _ingest_article(art: RawArticle, session, stats: IngestStats,
         _drop_low_impact_article(session, row, analysis, stats)
         return None
 
-    if prefilter_kind is not None:
+    if skip_reason == "prefilter":
         stats.llm_new_skipped_prefilter += 1
-    elif effective_use_llm:
-        if llm_ok:
-            stats.llm_new_ok += 1
-        elif skip_reason == "circuit_breaker":
-            stats.llm_new_skipped_breaker += 1
-        else:
-            stats.llm_new_failed += 1
-    else:
-        # Overflow beyond LLM_BATCH_LIMIT queued for next tick
+    elif llm_ok:
+        stats.llm_new_ok += 1
+    elif skip_reason == "circuit_breaker":
+        stats.llm_new_skipped_breaker += 1
+    elif skip_reason == "batch_cap":
+        # Queued for background LLM - provisional heuristic result stored.
         stats.llm_new_skipped_batch += 1
+    else:
+        # LLM error/timeout/no-key - heuristic kept, counted as failed.
+        stats.llm_new_failed += 1
 
     row.category = analysis.category.value
     row.importance = analysis.importance.value
@@ -2188,31 +2211,12 @@ async def run_once() -> IngestStats:
         plan_now = T.now_utc()
         report.articles = _priority_sort_articles(report.articles, now=plan_now)
 
-        # 3) CONCURRENT LLM PRE-CLASSIFICATION (fresh high-impact first,
-        #    no DB transaction held across network awaits) ---------------
-        precomputed_new: dict[str, tuple] = {}
-        if settings.has_llm and LLM_BATCH_LIMIT > 0:
-            planned = _plan_llm_candidates(
-                report.articles, existing, suppressed, LLM_BATCH_LIMIT, plan_now,
-            )
-            if planned:
-                # Process LLM candidates one at a time so the circuit breaker
-                # (opens after 3 consecutive failures) can stop the remaining
-                # calls immediately instead of every one burning a 35s timeout.
-                # asyncio.gather previously launched every planned call before
-                # any failure was recorded, so all of them timed out.
-                cb = llm_client.circuit_breaker()
-                for art in planned:
-                    if cb.is_open:
-                        log.debug(
-                            "LLM circuit breaker open - stopping precompute early")
-                        break
-                    precomputed_new[art.guid] = await analyze_article(
-                        art.title, art.body
-                    )
+        # 3) LLM pre-classification is handled by the background worker
+        #    (see _llm_worker_loop). The cycle saves heuristic results and
+        #    queues articles for background LLM - it never waits on the model.
 
-        # 4a) FAST INGEST + OVERFLOW QUEUE PERSISTENCE -------------------
-        llm_tok = _PRECOMPUTED_LLM.set(precomputed_new)
+        # 4a) FAST INGEST (bounded LLM calls in cycle; rest handled by
+        #    background worker) ------------------------------------------
         sup_tok = _SUPPRESSED_TODAY_GUIDS.set(suppressed)
         new_articles: list[NewsArticle] = []
         llm_calls = 0
@@ -2275,21 +2279,19 @@ async def run_once() -> IngestStats:
                                     "db_count=%s source=%s",
                                     art.guid, art.guid in existing, cnt, art.source,
                                 )
-
-                if settings.has_llm and LLM_BATCH_LIMIT - llm_calls > 0:
-                    # Persist all main-loop inserts (article rows + provisional
-                    # AssetImpacts) before the overflow queue deletes/re-adds
-                    # impacts for backlog articles. Without this flush, a pending
-                    # INSERT from _ingest_article and the overflow queue's INSERT
-                    # for the same (article_id, asset) collide on the UNIQUE
-                    # index ix_impact_article_asset.
-                    session.flush()
-                    await _process_llm_overflow_queue(
-                        session, stats, budget=max(0, LLM_BATCH_LIMIT - llm_calls),
-                    )
         finally:
             _SUPPRESSED_TODAY_GUIDS.reset(sup_tok)
-            _PRECOMPUTED_LLM.reset(llm_tok)
+
+        # Bounded overflow queue processing: upgrade queued fresh high-impact
+        # rows with the LLM. Budget is whatever slot capacity remains after the
+        # sync calls above (usually 0 during normal ticks; the background
+        # worker handles the rest between ticks).
+        if settings.has_llm and LLM_BATCH_LIMIT - llm_calls > 0:
+            with session_scope() as overflow_session:
+                await _process_llm_overflow_queue(
+                    overflow_session, stats,
+                    budget=max(0, LLM_BATCH_LIMIT - llm_calls),
+                )
 
         _news_since_update += len(new_articles)
         stats.articles_new = len(new_articles)
@@ -2332,3 +2334,62 @@ async def run_once() -> IngestStats:
     finally:
         _running = False
         _tick_started_at = None
+
+
+# ============================================================================
+# Background LLM worker - processes queued articles asynchronously
+# ============================================================================
+
+def ensure_llm_worker() -> None:
+    """Start the background LLM worker task if not already running."""
+    global _LLM_WORKER_QUEUE, _LLM_WORKER_TASK
+    if _LLM_WORKER_TASK is not None and not _LLM_WORKER_TASK.done():
+        return  # Worker already running on this loop
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return  # No event loop yet - worker will start on first tick
+    _LLM_WORKER_QUEUE = asyncio.Queue()
+    _LLM_WORKER_TASK = loop.create_task(_llm_worker_loop())
+    log.debug("LLM background worker started")
+
+
+async def _llm_worker_loop() -> None:
+    """
+    Continuously processes the LLM overflow queue in the background.
+
+    The cycle saves heuristic results and queues articles; this worker calls
+    the LLM for each queued article and replaces the provisional verdict with
+    the model result. Runs independently of pipeline ticks so the cycle never
+    waits on the model.
+    """
+    from app.database import session_scope as _session_scope
+
+    while True:
+        try:
+            # Wait for a signal or timeout - poll every 5 seconds so the
+            # worker stays alive between ticks.
+            try:
+                await asyncio.wait_for(_LLM_WORKER_QUEUE.get(), timeout=5.0)
+            except asyncio.TimeoutError:
+                pass
+
+            # Process the overflow queue: expire stale items, upgrade fresh
+            # high-impact queued rows first. Budget = full batch limit since
+            # the worker runs between ticks.
+            with _session_scope() as session:
+                await _process_llm_overflow_queue(
+                    session, IngestStats(), budget=LLM_BATCH_LIMIT,
+                )
+        except asyncio.CancelledError:
+            break
+        except RuntimeError as exc:
+            # Event loop closed (e.g. asyncio.run() completed in a test) -
+            # worker cannot continue; exit cleanly.
+            if "closed" in str(exc).lower():
+                break
+            log.warning("LLM background worker error: %s", exc)
+            await asyncio.sleep(5.0)
+        except Exception as exc:  # noqa: BLE001 - worker must never die
+            log.warning("LLM background worker error: %s", exc)
+            await asyncio.sleep(5.0)

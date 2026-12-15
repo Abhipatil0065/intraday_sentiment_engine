@@ -177,6 +177,11 @@ async def lifespan(app: FastAPI):
         # Prime the pipeline immediately so the dashboard is never empty.
         asyncio.create_task(_scheduled_tick())
 
+    if not _testing and settings.has_llm:
+        # Background LLM worker: processes queued articles asynchronously so
+        # the pipeline cycle never waits on the model.
+        pipeline.ensure_llm_worker()
+
     yield
 
     if _scheduler is not None:
