@@ -215,6 +215,33 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# ---------------------------------------------------------------------------
+# Module-level snapshot cache with TTL. Dashboard requests hit _latest_snapshot
+# ~48 times per payload build; without caching that is ~48 SQLite queries.
+# The cache holds the latest snapshot per (asset, scope, sess, timeframe) key
+# and refreshes every SNAPSHOT_CACHE_TTL seconds so a dashboard poll during a
+# pipeline tick never blocks on the DB, and a second poll within the TTL is
+# essentially free.
+# ---------------------------------------------------------------------------
+import time as _time
+_SNAPSHOT_CACHE: dict[tuple, tuple[float, SentimentSnapshot | None]] = {}
+_SNAPSHOT_CACHE_TTL: float = 5.0  # seconds
+
+
+def _snapshot_cache_get(key):
+    entry = _SNAPSHOT_CACHE.get(key)
+    if entry is None:
+        return None
+    cached_at, row = entry
+    if _time.monotonic() - cached_at > _SNAPSHOT_CACHE_TTL:
+        del _SNAPSHOT_CACHE[key]
+        return None
+    return row
+
+
+def _snapshot_cache_set(key, row):
+    _SNAPSHOT_CACHE[key] = (_time.monotonic(), row)
+
 
 def _latest_snapshot(session, asset: str, scope: str,
                      sess: str | None = None, timeframe: str = "day",
@@ -226,11 +253,15 @@ def _latest_snapshot(session, asset: str, scope: str,
     considered (P2/P3: session-scoped and multi-timeframe bias).
 
     If ``_cache`` is provided (a dict keyed by (asset, scope, sess, timeframe)),
-    the cached value is returned without a database hit.
+    the per-request cached value is returned without a database hit.
+    Otherwise the module-level TTL cache is used.
     """
     key = (asset, scope, sess, timeframe)
     if _cache is not None and key in _cache:
         return _cache[key]
+    cached = _snapshot_cache_get(key)
+    if cached is not None:
+        return cached
     stmt = select(SentimentSnapshot).where(
         SentimentSnapshot.asset == asset).where(
         SentimentSnapshot.scope == scope)
@@ -243,6 +274,7 @@ def _latest_snapshot(session, asset: str, scope: str,
     row = session.scalar(stmt)
     if _cache is not None:
         _cache[key] = row
+    _snapshot_cache_set(key, row)
     return row
 
 
@@ -942,11 +974,27 @@ def health():
     )
 
 
+# Simple dashboard response cache (TTL) so repeated polls within a few
+# seconds don't rebuild or re-serialise the full payload.
+_DASHBOARD_CACHE: tuple[float, str | None] = (0.0, None)
+_DASHBOARD_CACHE_TTL: float = 5.0  # seconds
+
+
 @app.get("/api/dashboard")
 def dashboard():
     """Full dashboard payload consumed by both UIs."""
+    global _DASHBOARD_CACHE
+    now = _time.monotonic()
+    cached_at, cached = _DASHBOARD_CACHE
+    if cached is not None and now - cached_at < _DASHBOARD_CACHE_TTL:
+        return Response(content=cached, media_type="application/json")
     with session_scope() as session:
-        return build_payload(session)
+        payload = build_payload(session)
+    from fastapi.encoders import jsonable_encoder
+    import json as _json
+    body = _json.dumps(jsonable_encoder(payload))
+    _DASHBOARD_CACHE = (now, body)
+    return Response(content=body, media_type="application/json")
 
 
 @app.get("/api/financialjuice/sessions")
