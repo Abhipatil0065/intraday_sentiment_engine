@@ -176,6 +176,67 @@ def test_each_side_reports_its_own_half():
     assert down["pct"] == down["bear_pct"] != down["bull_pct"]
 
 
+# --------------------------------------------------------------------------
+# Neutral display: NEUTRAL always renders 50/50, never 0 or 0/0
+# --------------------------------------------------------------------------
+def test_neutral_from_empty_window_shows_50_50():
+    """No relevant news → NEUTRAL with a true 50/50 split."""
+    d = to_display(0.0, "NEUTRAL")
+    assert d["label"] == "NEUTRAL"
+    assert d["pct"] == 50
+    assert d["bull_pct"] == 50
+    assert d["bear_pct"] == 50
+
+
+def test_neutral_below_signal_floor_shows_50_50():
+    """Evidence too weak → NEUTRAL with a true 50/50 split, never 0/0."""
+    d = to_display(0.0, "NEUTRAL",
+                   evidence_bull=0.33, evidence_bear=0.38)
+    assert d["label"] == "NEUTRAL"
+    assert d["pct"] == 50
+    assert d["bull_pct"] == 50
+    assert d["bear_pct"] == 50
+    assert d["evidence_bull"] == 0.33
+    assert d["evidence_bear"] == 0.38
+
+
+def test_neutral_balanced_conflict_shows_50_50():
+    """Conflicting evidence → NEUTRAL with a true 50/50 split."""
+    d = to_display(0.0, "NEUTRAL",
+                   evidence_bull=0.80, evidence_bear=0.82,
+                   contradiction_detected=True)
+    assert d["label"] == "NEUTRAL"
+    assert d["pct"] == 50
+    assert d["bull_pct"] == 50
+    assert d["bear_pct"] == 50
+    assert d["evidence_bull"] == 0.80
+    assert d["evidence_bear"] == 0.82
+
+
+def test_neutral_never_shows_zero_or_zero_split():
+    """NEUTRAL must never render a 0% or 0/0 split anywhere."""
+    d = to_display(0.0, "NEUTRAL")
+    assert d["pct"] != 0
+    assert d["bull_pct"] != 0
+    assert d["bear_pct"] != 0
+    assert d["bull_pct"] + d["bear_pct"] == 100
+
+
+def test_neutral_with_evidence_shows_real_weights():
+    """A balanced market tells itself apart from a no-news market via weights."""
+    no_news = to_display(0.0, "NEUTRAL")
+    balanced = to_display(0.0, "NEUTRAL",
+                          evidence_bull=0.33, evidence_bear=0.38)
+    assert no_news.get("evidence_bull") is None
+    assert no_news.get("evidence_bear") is None
+    assert balanced["evidence_bull"] == 0.33
+    assert balanced["evidence_bear"] == 0.38
+    # Both are still NEUTRAL 50/50 - the weights are informational only.
+    assert balanced["label"] == "NEUTRAL"
+    assert balanced["bull_pct"] == 50
+    assert balanced["bear_pct"] == 50
+
+
 def test_display_returns_exactly_the_four_fields():
     d = to_display(12.0, "BULLISH")
     assert set(d) == {"label", "pct", "bull_pct", "bear_pct", "conviction"}

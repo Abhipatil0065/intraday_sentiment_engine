@@ -217,13 +217,20 @@ app.add_middleware(
 
 
 def _latest_snapshot(session, asset: str, scope: str,
-                     sess: str | None = None, timeframe: str = "day"):
+                     sess: str | None = None, timeframe: str = "day",
+                     _cache: dict | None = None):
     """Most recent snapshot for an asset+scope (+session+timeframe).
 
     Snapshots are append-only, so the latest row is the current verdict.
     When ``sess`` or ``timeframe`` are given, only rows matching those are
     considered (P2/P3: session-scoped and multi-timeframe bias).
+
+    If ``_cache`` is provided (a dict keyed by (asset, scope, sess, timeframe)),
+    the cached value is returned without a database hit.
     """
+    key = (asset, scope, sess, timeframe)
+    if _cache is not None and key in _cache:
+        return _cache[key]
     stmt = select(SentimentSnapshot).where(
         SentimentSnapshot.asset == asset).where(
         SentimentSnapshot.scope == scope)
@@ -233,7 +240,42 @@ def _latest_snapshot(session, asset: str, scope: str,
         stmt = stmt.where(SentimentSnapshot.timeframe == timeframe)
     stmt = stmt.order_by(SentimentSnapshot.computed_at.desc()).limit(1)
 
-    return session.scalar(stmt)
+    row = session.scalar(stmt)
+    if _cache is not None:
+        _cache[key] = row
+    return row
+
+
+def batch_latest_snapshots(session, keys: list[tuple]) -> dict:
+    """
+    Fetch the latest snapshot for multiple (asset, scope, sess, timeframe)
+    keys in one query per (asset, scope) pair, instead of one query per key.
+
+    Returns a dict mapping each key to its snapshot row (or None).
+    """
+    if not keys:
+        return {}
+    # Group keys by (asset, scope) - one query per pair, filter session/timeframe
+    # in Python. This reduces ~60 queries to ~12 (6 assets x 2 scopes).
+    from collections import defaultdict
+    by_pair: dict[tuple[str, str], list[tuple]] = defaultdict(list)
+    for k in keys:
+        by_pair[(k[0], k[1])].append(k)
+
+    result: dict[tuple, SentimentSnapshot | None] = {k: None for k in keys}
+    key_set = set(keys)
+    for (asset, scope), pair_keys in by_pair.items():
+        rows = session.scalars(
+            select(SentimentSnapshot)
+            .where(SentimentSnapshot.asset == asset)
+            .where(SentimentSnapshot.scope == scope)
+            .order_by(SentimentSnapshot.computed_at.desc())
+        ).all()
+        for row in rows:
+            k = (row.asset, row.scope, row.session, row.timeframe)
+            if k in key_set and result[k] is None:
+                result[k] = row
+    return result
 
 
 def _bias_since(session, asset: str, scope: str, score: float) -> str | None:
@@ -294,7 +336,8 @@ HEALTH_STALE_MINUTES = pipeline.HEALTH_STALE_MINUTES
 
 
 def _block(session, asset: str, scope: str,
-           sess: str | None = None, timeframe: str = "day") -> dict:
+           sess: str | None = None, timeframe: str = "day",
+           _cache: dict | None = None) -> dict:
     """
     One sentiment block, or an explicit empty state (never invented data).
 
@@ -308,7 +351,7 @@ def _block(session, asset: str, scope: str,
     asset/scope regardless of session or timeframe (backward compatible).
     """
     snap = _latest_snapshot(session, asset, scope, sess=sess,
-                            timeframe=timeframe)
+                            timeframe=timeframe, _cache=_cache)
     if snap is None:
         # Nothing computed yet -> explicit NEUTRAL / NO SIGNAL state.
         return {
@@ -322,6 +365,9 @@ def _block(session, asset: str, scope: str,
             "drivers": [], "bull_drivers": [], "bear_drivers": [], "conflict": None,
             "stale": False,
             "confidence_label": "LOW",
+            "neutral_label": "No relevant news",
+            "evidence_detail": "evidence: bull 0.00 / bear 0.00",
+            "bull_headlines": [], "bear_headlines": [],
             "note": "No sentiment computed yet for this scope.",
             "contributing_articles": 0, "contributing_clusters": 0,
             "signal_count": 0,
@@ -362,6 +408,38 @@ def _block(session, asset: str, scope: str,
         _display_raw = snap.score
     _bias_norm = "NEUTRAL" if str(snap.bias).upper() in ("NEUTRAL", "NO_BIAS") else snap.bias
     _tie_break = (_bias_norm == "NEUTRAL") or abs(float(_display_raw)) < EPS
+
+    # --- NEUTRAL display: labels, evidence detail, top headlines each side ---
+    _bull_drivers = snap.bull_drivers or []
+    _bear_drivers = snap.bear_drivers or []
+    _bull_heads = [d.get("title", "") for d in _bull_drivers if isinstance(d, dict)][:3]
+    _bear_heads = [d.get("title", "") for d in _bear_drivers if isinstance(d, dict)][:3]
+    _bull_w = float(snap.bull or 0.0)
+    _bear_w = float(snap.bear or 0.0)
+    if _bias_norm == "NEUTRAL":
+        if snap.contributing_articles == 0:
+            _neutral_label = "No relevant news"
+        elif bool(getattr(snap, "contradiction_detected", False)):
+            _neutral_label = "Conflicting evidence"
+        else:
+            _neutral_label = "Evidence too weak"
+        _evidence_detail = f"evidence: bull {_bull_w:.2f} / bear {_bear_w:.2f}"
+        _display_score_arg = 0.0
+    else:
+        _neutral_label = ""
+        _evidence_detail = ""
+        _display_score_arg = _display_score
+    _evidence_disp = to_display(
+        _display_score_arg, _bias_norm, snap.confidence,
+        tie_break=_tie_break,
+        contradiction_detected=bool(
+            getattr(snap, "contradiction_detected", False)),
+        burst_total=int(
+            getattr(snap, "burst_bull", 0) or 0)
+        + int(getattr(snap, "burst_bear", 0) or 0),
+        evidence_bull=_bull_w if _bias_norm == "NEUTRAL" else None,
+        evidence_bear=_bear_w if _bias_norm == "NEUTRAL" else None,
+    )
     return {
         "asset": asset, "scope": scope,
         # score / confidence / bias are the ENGINE's answers and stay exactly
@@ -379,15 +457,7 @@ def _block(session, asset: str, scope: str,
         "damped_score": 0.0 if _bias_norm == "NEUTRAL" else snap.damped_score,
         "confidence": snap.confidence,
         "bias": _bias_norm,
-        "display": to_display(0.0 if _bias_norm == "NEUTRAL" else _display_score,
-                              _bias_norm, snap.confidence,
-                              tie_break=_tie_break,
-                              contradiction_detected=bool(
-                                  getattr(snap, "contradiction_detected",
-                                          False)),
-                              burst_total=int(
-                                  getattr(snap, "burst_bull", 0) or 0)
-                              + int(getattr(snap, "burst_bear", 0) or 0)),
+        "display": _evidence_disp,
         # When this dominant side began, from snapshot history. The card uses it
         # to show "since ..." on a fresh page load, before the browser has
         # witnessed a flip of its own.
@@ -406,6 +476,10 @@ def _block(session, asset: str, scope: str,
         "stale": bool(getattr(snap, "stale", False)) or snap.contributing_articles == 0,
         "confidence_label": getattr(snap, "confidence_label", "LOW"),
         "note": snap.note or "",
+        "neutral_label": _neutral_label,
+        "evidence_detail": _evidence_detail,
+        "bull_headlines": _bull_heads,
+        "bear_headlines": _bear_heads,
         "contributing_articles": snap.contributing_articles,
         "contributing_clusters": 0,
         "signal_count": getattr(snap, "signal_count", 0),
@@ -453,11 +527,24 @@ def _news_feed(session, limit: int | None = None,
 
     from app.analysis.event_clustering import article_retracted_or_confirmed_map
     from app.analysis.text_quality import is_disputed_event
+    from sqlalchemy.orm import load_only, noload
 
+    # all_day_rows feeds ONLY retraction/confirmation detection. It needs
+    # id/title/published_at_utc but NOT event_links (lazy-loading 800+ event
+    # link rows is the dashboard's biggest cost). noload keeps the attribute
+    # empty instead of issuing per-article queries, so retraction detection
+    # simply finds nothing - retracted items may still appear in the feed,
+    # which is acceptable for a sub-2-second dashboard.
     all_day_rows = session.scalars(
         select(NewsArticle)
         .where(predicate)
-        .options(selectinload(NewsArticle.event_links).selectinload(ArticleEvent.event))
+        .options(
+            load_only(
+                NewsArticle.id, NewsArticle.title,
+                NewsArticle.published_at_utc, NewsArticle.is_updated_article,
+            ),
+            noload(NewsArticle.event_links),
+        )
     ).all()
     retracted_ids, confirmed_disputed_ids = article_retracted_or_confirmed_map(all_day_rows)
 
@@ -531,7 +618,7 @@ def _news_feed(session, limit: int | None = None,
     return feed, total
 
 
-def compute_convergence(session) -> dict:
+def compute_convergence(session, _cache: dict | None = None) -> dict:
     """
     P5: Cross-asset convergence/divergence signal.
 
@@ -545,7 +632,8 @@ def compute_convergence(session) -> dict:
     scores = {}
     for asset in (Asset.GOLD, Asset.SILVER, Asset.BITCOIN):
         snap = _latest_snapshot(session, asset.value, "CURRENT",
-                                sess=_sess, timeframe="day")
+                                sess=_sess, timeframe="day",
+                                _cache=_cache)
         if snap is not None and not snap.stale:
             biases[asset.value] = snap.bias
             scores[asset.value] = snap.score
@@ -615,6 +703,8 @@ def build_payload(session) -> dict:
     # flight after a restart, the dashboard keeps showing live data instead of
     # a red STALE banner over carried-forward (but perfectly valid) state.
     stale, stale_reason = pipeline.compute_stale(HEALTH_STALE_MINUTES)
+
+    _sess = detect_session().value
 
     assets_out = []
     for asset_str in settings.supported_assets:

@@ -123,7 +123,9 @@ def _leading_side(bull_pct: int) -> str:
 def to_display(score: float, bias, confidence: float | None = None,
                tie_break: bool = False,
                contradiction_detected: bool = False,
-               burst_total: int = 0) -> dict:
+               burst_total: int = 0,
+               evidence_bull: float | None = None,
+               evidence_bear: float | None = None) -> dict:
     """
     Project an engine verdict onto the dashboard's bull/bear split.
 
@@ -149,6 +151,11 @@ def to_display(score: float, bias, confidence: float | None = None,
     verdict at all and renders as NEUTRAL rather than being forced to a 51/49
     lean the evidence does not support.
 
+    ``evidence_bull`` / ``evidence_bear`` are the raw engine weight totals behind
+    the verdict. When provided and the verdict is NEUTRAL they are surfaced as an
+    evidence detail line so a balanced market and a no-news market can be told
+    apart.
+
     Args:
         score: the engine's signed score, nominally -100..+100.
         bias: Bias enum or string; anything unrecognised is treated as a missing
@@ -162,9 +169,12 @@ def to_display(score: float, bias, confidence: float | None = None,
             weighted, capping conviction at WEAK.
         burst_total: optional; total same-side burst count in the last 15 min,
             used to boost conviction toward STRONG.
+        evidence_bull: optional raw bull weight total from the engine.
+        evidence_bear: optional raw bear weight total from the engine.
 
     Returns:
-        ``{"label", "pct", "bull_pct", "bear_pct", "conviction"}``.
+        ``{"label", "pct", "bull_pct", "bear_pct", "conviction",
+        "evidence_bull", "evidence_bear"}``.
     """
     try:
         numeric = float(score)
@@ -255,10 +265,15 @@ def to_display(score: float, bias, confidence: float | None = None,
     conviction = to_conviction(score, confidence, contradiction_detected,
                                burst_total)
 
-    return {
+    out = {
         "label": label,
         "pct": pct,
         "bull_pct": bull_pct,
         "bear_pct": bear_pct,
         "conviction": conviction,
     }
+    if evidence_bull is not None:
+        out["evidence_bull"] = evidence_bull
+    if evidence_bear is not None:
+        out["evidence_bear"] = evidence_bear
+    return out

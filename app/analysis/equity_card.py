@@ -531,6 +531,22 @@ def build_equity_card(all_signals: Sequence[WeightedSignal],
 
 def to_payload(card: EquityCardResult) -> dict:
     """Plain dict for /api/dashboard (matches schemas.EquityCard)."""
+    _bull_w = float(card.bull)
+    _bear_w = float(card.bear)
+    _bias = card.bias
+    if _bias == "NEUTRAL":
+        if card.contributing_articles == 0:
+            _neutral_label = "No relevant news"
+        elif card.contradiction_detected:
+            _neutral_label = "Conflicting evidence"
+        else:
+            _neutral_label = "Evidence too weak"
+        _evidence_detail = f"evidence: bull {_bull_w:.2f} / bear {_bear_w:.2f}"
+        _display_score_arg = 0.0
+    else:
+        _neutral_label = ""
+        _evidence_detail = ""
+        _display_score_arg = float(card.score)
     result = {
         "region": card.region,
         "title": card.title,
@@ -550,15 +566,23 @@ def to_payload(card: EquityCardResult) -> dict:
         "burst_bull": int(card.burst_bull),
         "burst_bear": int(card.burst_bear),
         "market_label": getattr(card, "market_label", ""),
+        "bull": _bull_w,
+        "bear": _bear_w,
+        "neutral_label": _neutral_label,
+        "evidence_detail": _evidence_detail,
+        "bull_headlines": [
+            d.get("title", "") for d in (list(card.drivers) or []) if isinstance(d, dict)
+        ][:3],
+        "bear_headlines": [],
     }
     # Step 8: pass the same tie-break flag the asset cards use, derived from the
     # card's own raw score, so a balanced regional verdict reads NEUTRAL 50/50
     # instead of a forced 51/49 lean.
-    result["bull"] = float(card.bull)
-    result["bear"] = float(card.bear)
     result["display"] = to_display(
-        card.score, card.bias, card.confidence,
+        _display_score_arg, card.bias, card.confidence,
         tie_break=(card.bias == "NEUTRAL" or abs(float(card.raw_score)) < EPS),
+        evidence_bull=_bull_w if card.bias == "NEUTRAL" else None,
+        evidence_bear=_bear_w if card.bias == "NEUTRAL" else None,
     )
     return result
 

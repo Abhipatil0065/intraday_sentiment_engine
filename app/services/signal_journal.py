@@ -344,6 +344,9 @@ def export_journal_csv(session: Session, asset: str | None = None) -> str:
         while len(heads) < 3:
             heads.append("")
         status = r.market_status or (T.MARKET_CLOSED_LABEL if r.market_closed else "")
+        note = r.note or ""
+        if str(r.new_signal).upper() == "NEUTRAL":
+            note = f"{note} | split: bull 50% / bear 50%".strip(" |")
         writer.writerow([
             r.time_ist or format_time_ist(r.changed_at_utc),
             r.asset,
@@ -358,6 +361,6 @@ def export_journal_csv(session: Session, asset: str | None = None) -> str:
             r.analysis_source or "keyword",
             status,
             r.my_view or "",
-            r.note or "",
+            note,
         ])
     return buf.getvalue()
