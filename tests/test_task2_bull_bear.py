@@ -202,7 +202,7 @@ def test_persisted_totals_reproduce_raw_score(tmp_path):
         _run(session)
 
         snap = (session.query(models.SentimentSnapshot)
-                .filter_by(asset="XAUUSD", scope="CURRENT").one())
+                .filter_by(asset="XAUUSD", scope="CURRENT", timeframe="day").one())
         bull, bear, raw = snap.bull, snap.bear, snap.raw_score
 
     assert bull is not None and bear is not None
@@ -227,7 +227,7 @@ def test_asymmetric_fixture_actually_divides_the_evidence(tmp_path):
         _run(session)
 
         snap = (session.query(models.SentimentSnapshot)
-                .filter_by(asset="XAUUSD", scope="CURRENT").one())
+                .filter_by(asset="XAUUSD", scope="CURRENT", timeframe="day").one())
 
     assert snap.bull > 0 and snap.bear > 0
     ratio = min(snap.bull, snap.bear) / max(snap.bull, snap.bear)
@@ -267,7 +267,7 @@ def test_equity_card_payload_exposes_bull_and_bear():
     from app.analysis import equity_card as ec
 
     text = open(ec.__file__, encoding="utf-8").read()
-    assert 'result["bull"] = float(card.bull)' in text, (
+    assert '"bull": _bull_w' in text, (
         "to_payload must expose bull")
-    assert 'result["bear"] = float(card.bear)' in text, (
+    assert '"bear": _bear_w' in text, (
         "to_payload must expose bear")

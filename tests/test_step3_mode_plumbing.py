@@ -163,14 +163,15 @@ def _ingest(session, models, title, analysis_mode, guid,
     return art
 
 
-def _modes(session, models, scope="CURRENT"):
+def _modes(session, models, scope="CURRENT", timeframe="day"):
     from sqlalchemy import select
 
     return {
         r.asset: r.mode
         for r in session.scalars(
             select(models.SentimentSnapshot).where(
-                models.SentimentSnapshot.scope == scope)).all()
+                models.SentimentSnapshot.scope == scope,
+                models.SentimentSnapshot.timeframe == timeframe)).all()
     }
 
 
@@ -279,7 +280,7 @@ def test_analyze_article_reports_llm_mode_with_a_stubbed_provider(monkeypatch):
 
     # Stub llm_analyze itself: this test is about the label analyze_article
     # returns for the LLM path, not about parsing a provider response.
-    async def fake_llm(title, body=""):
+    async def fake_llm(title, body="", published_at=None):
         return news_classifier.ArticleAnalysis(
             mode="llm", note="stubbed", relevance_score=0.9)
 

@@ -196,7 +196,7 @@ def test_equity_keys_present():
         ("CRYPTO_LIQUIDATION", [0, 0.0]),
         ("COMMODITY_SUPPLY", [0, 0.05]),
         ("OIL_SUPPLY_TIGHTNESS", [-1, 0.30]),
-        ("OIL_SUPPLY_GLUT", [1, 0.20]),
+        ("OIL_SUPPLY_GLUT", [0, 0.0]),
         ("GENERAL_MACRO", [0, 0.10]),
     ]:
         assert data[event].get("EQUITY") == want, f"{event}: EQUITY = {data[event].get('EQUITY')}, want {want}"

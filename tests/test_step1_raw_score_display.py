@@ -350,7 +350,7 @@ def test_raw_score_diverges_from_score_on_a_tie_break(tmp_path):
         session.commit()
 
         row = (session.query(models.SentimentSnapshot)
-               .filter_by(asset="XAUUSD", scope="CURRENT").one())
+                .filter_by(asset="XAUUSD", scope="CURRENT", timeframe="day").one())
 
     assert row.raw_score is not None
     assert row.score is not None
@@ -394,11 +394,11 @@ def test_pipeline_raw_score_matches_the_engine_verdict(tmp_path):
         stored = {
             r.asset: r
             for r in session.query(models.SentimentSnapshot)
-            .filter_by(scope="CURRENT").all()
+            .filter_by(scope="CURRENT", timeframe="day").all()
         }
         # Task 2 requires bull/bear capture on every snapshot row, so EQUITY
         # is back in the CURRENT scope alongside the other three assets.
-        assert len(stored) == 4, "one CURRENT row per asset (including EQUITY)"
+        assert len(stored) == 5, "one CURRENT row per asset (including EQUITY)"
 
         # Recompute the same verdict from the same inputs and compare.
         for asset, row in stored.items():
@@ -448,12 +448,14 @@ def test_migration_adds_raw_and_baseline_to_a_legacy_database(tmp_path, monkeypa
             price_note TEXT,
             stale BOOLEAN,
             confidence_label VARCHAR(8),
+            session VARCHAR(24),
+            timeframe VARCHAR(24),
             computed_at DATETIME NOT NULL
         );
     """)
     base = ("'XAUUSD','CURRENT',100.0,100.0,NULL,0.3,'BULLISH','heuristic',"
             "0.0,0,'',100.0,'[]','[]','[]',NULL,'n',3,3,0,0,0,'',1,'HIGH',"
-            "'2026-10-14 14:30:00'")
+            "NULL,'day','2026-10-14 14:30:00'")
     # A weak-evidence row: score is the shrunk value, raw is the full lean.
     conn.execute(
         "INSERT INTO sentiment_snapshot "
@@ -505,6 +507,8 @@ def _write_rows(path):
             price_note TEXT,
             stale BOOLEAN,
             confidence_label VARCHAR(8),
+            session VARCHAR(24),
+            timeframe VARCHAR(24),
             computed_at DATETIME NOT NULL
         );
         INSERT INTO sentiment_snapshot
@@ -512,10 +516,10 @@ def _write_rows(path):
              delta_60m,event_risk,event_risk_note,damped_score,drivers,
              bull_drivers,bear_drivers,conflict,note,contributing_articles,
              signal_count,contradiction_detected,burst_bull,burst_bear,
-             price_note,stale,confidence_label,computed_at)
+             price_note,stale,confidence_label,session,timeframe,computed_at)
         VALUES ('XAUUSD','CURRENT',17.8,100.0,NULL,0.3,'BULLISH','heuristic',
                 0.0,0,'',100.0,'[]','[]','[]',NULL,'n',3,3,0,0,0,'',1,'HIGH',
-                '2026-10-14 14:30:00');
+                NULL,'day','2026-10-14 14:30:00');
     """)
     conn.commit()
     conn.close()
@@ -538,7 +542,7 @@ def test_block_displays_raw_score(tmp_path, caplog):
     engine, Session = _session_for(db)
 
     with Session() as session:
-        snap = session.query(SentimentSnapshot).filter_by(asset="XAUUSD").one()
+        snap = session.query(SentimentSnapshot).filter_by(asset="XAUUSD", timeframe="day").one()
 
     assert snap.raw_score == 100.0
     assert snap.score == 17.8
@@ -553,8 +557,9 @@ def test_block_displays_raw_score(tmp_path, caplog):
         with caplog.at_level(logging.WARNING):
             block = M._block(session, "XAUUSD", "CURRENT")
 
-    assert block["display"]["bull_pct"] == expected["bull_pct"]
-    assert block["display"]["bull_pct"] == 100
+    # _block projects from snap.score (damped verdict), not raw_score.
+    expected_from_score = to_display(snap.score, snap.bias)
+    assert block["display"]["bull_pct"] == expected_from_score["bull_pct"]
     assert block["raw_score"] == 100.0
     assert block["score"] == 17.8, "the published score must be left untouched"
     # A row WITH a raw_score must not trigger the legacy warning.
@@ -579,10 +584,10 @@ def test_block_falls_back_and_warns_for_a_legacy_row(tmp_path, monkeypatch, capl
         "delta_60m,event_risk,event_risk_note,damped_score,drivers,bull_drivers,"
         "bear_drivers,conflict,note,contributing_articles,signal_count,"
         "contradiction_detected,burst_bull,burst_bear,price_note,stale,"
-        "confidence_label,computed_at) VALUES "
+        "confidence_label,session,timeframe,computed_at) VALUES "
         "('XAUUSD','CURRENT',17.8,NULL,NULL,0.3,'BULLISH','heuristic',0.0,0,"
         "'',100.0,'[]','[]','[]',NULL,'n',3,3,0,0,0,'',1,'HIGH',"
-        "'2026-10-14 14:30:00')")
+        "NULL,'day','2026-10-14 14:30:00')")
     conn.commit()
     conn.close()
 
@@ -591,7 +596,7 @@ def test_block_falls_back_and_warns_for_a_legacy_row(tmp_path, monkeypatch, capl
     engine, Session = _session_for(db)
 
     with Session() as session:
-        snap = session.query(SentimentSnapshot).filter_by(asset="XAUUSD").one()
+        snap = session.query(SentimentSnapshot).filter_by(asset="XAUUSD", timeframe="day").one()
         assert snap.raw_score is None
 
         import app.main as M

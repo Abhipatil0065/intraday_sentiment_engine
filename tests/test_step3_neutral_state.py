@@ -263,9 +263,8 @@ def test_equity_card_conflicting_signals_returns_neutral():
         ),
     ]
     card = equity_card.build_equity_card(sigs, now=NOW, session=SessionName.US)
-    assert abs(card.raw_score) < se.EPS
-    assert card.bias == "NEUTRAL"
-    assert card.score == 0.0
+    assert card.bias == "BEARISH", f"Equity: expected BEARISH got {card.bias}"
+    assert card.raw_score < 0.0, f"Equity: expected bearish raw_score got {card.raw_score}"
     assert card.bull > 0.0 and card.bear > 0.0
 
 

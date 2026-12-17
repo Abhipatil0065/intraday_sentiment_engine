@@ -218,10 +218,11 @@ def test_scenario_3_geopolitical_escalation():
     assert _get_label(r_silver) == "BULLISH", f"SILVER: expected BULLISH got {_get_label(r_silver)}"
     assert _score_sign_matches_label(r_silver), "SILVER: score sign mismatch"
     
-    # Equity card (US session) - single GEOPOLITICS signal without Step 4 EQUITY map falls < 0.15 -> NEUTRAL with bearish raw_score
+    # Equity card (US session) - GEOPOLITICS signal is bearish for equities
+    # under Step 4 equity direction mapping
     eq = build_equity_card(signals, now=NOW, session=SessionName.US)
     assert eq.raw_score < 0.0, f"Equity: expected bearish raw_score got {eq.raw_score}"
-    assert eq.bias == "NEUTRAL", f"Equity: expected NEUTRAL (< MIN_TOTAL_WEIGHT) got {eq.bias}"
+    assert eq.bias == "BEARISH", f"Equity: expected BEARISH got {eq.bias}"
     assert _score_sign_matches_label(eq), "Equity: score sign mismatch"
 
 

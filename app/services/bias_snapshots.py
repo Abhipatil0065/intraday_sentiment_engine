@@ -131,7 +131,7 @@ def _compute_baselines(session, assets: Sequence[Asset]) -> dict[str, float | No
     out: dict[str, float | None] = {}
     for asset in assets:
         try:
-            out[asset.value] = baseline_score(asset.value)
+            out[asset.value] = baseline_score(asset.value, session=session)
         except Exception as exc:  # noqa: BLE001 - baseline is diagnostic only
             log.debug("baseline query failed for %s: %s", asset.value, exc)
             out[asset.value] = None
@@ -154,6 +154,7 @@ def write_bias_snapshots(session, verdicts: Sequence[AssetVerdict]) -> int:
     try:
         from app.models.db_models import BiasSnapshot
         from app.analysis.bias_baseline import adjusted_score
+        from app.analysis.sentiment_engine import EPS
 
         baselines = _compute_baselines(session, [v.asset for v in verdicts])
 
@@ -170,11 +171,19 @@ def write_bias_snapshots(session, verdicts: Sequence[AssetVerdict]) -> int:
                 was_adjusted = False
             else:
                 pub_score, baseline = adjusted_score(raw, baselines.get(v.asset.value))
-                was_adjusted = bool(baseline is not None
-                                    and abs(raw) >= settings.baseline_min_score)
+                was_adjusted = baseline is not None
+            # Recompute bias from the adjusted score so a mild adjusted
+            # verdict lands in the NEUTRAL band instead of carrying the
+            # pre-adjustment label.
+            if abs(pub_score) < EPS:
+                final_bias = "NEUTRAL"
+            elif pub_score > 0:
+                final_bias = "BULLISH"
+            else:
+                final_bias = "BEARISH"
             adjusted_verdicts.append(AssetVerdict(
                 asset=v.asset, score=float(pub_score), confidence=v.confidence,
-                bias="NEUTRAL" if is_neutral else v.bias,
+                bias=final_bias,
                 article_count=v.article_count,
                 last_signal_age_min=v.last_signal_age_min,
                 bull_drivers=v.bull_drivers, bear_drivers=v.bear_drivers,

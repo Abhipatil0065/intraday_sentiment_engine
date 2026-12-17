@@ -165,7 +165,7 @@ def test_final_weight_source_mentions_signal_weight():
     # The write must sit after clustering, not in the per-row loop.
     i_write = text.index("_signal_weight(surviving, recompute_now)")
     i_cluster = text.index(
-        "signals = cluster_signals(signals, window_hours=0.5)")
+        "signals = cluster_signals(signals, window_hours=0.5, run_supersede=False)")
     assert i_write > i_cluster, (
         "final_weight must be written AFTER cluster_signals(), or it is the "
         "pre-cluster weight and will not match the score")

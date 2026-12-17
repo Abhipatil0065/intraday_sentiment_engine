@@ -1036,6 +1036,7 @@ def _signal_weight(s: WeightedSignal, now: datetime | None) -> float:
                 EventType.GEOPOLITICAL_RISK,
                 EventType.GEOPOLITICAL_DEESCALATION,
             )
+            and et.value not in _FLOW_SENSITIVITY_EXEMPT
             and transmission(et, Asset.EQUITY).sign != 0
             for et in detected
         )
@@ -1585,7 +1586,7 @@ def compute(signals: Sequence[WeightedSignal], asset: Asset,
             bull_weight=bull, bear_weight=bear,
             damped_score=0.0, confidence=0.0,
             bias=Bias.NEUTRAL, mode=mode,
-            drivers=[], conflict=conflict_early,
+            drivers=bull_drivers_early + bear_drivers_early, conflict=conflict_early,
             bull_drivers=bull_drivers_early, bear_drivers=bear_drivers_early,
             delta_60m=_delta_60m(list(signals), asset, now),
             event_risk=event_risk, event_risk_note=event_risk_note,

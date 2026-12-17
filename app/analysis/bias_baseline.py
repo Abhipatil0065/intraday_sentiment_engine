@@ -49,13 +49,18 @@ from app.logging_conf import get_logger
 log = get_logger(__name__)
 
 
-def baseline_score(asset: str, now: datetime | None = None) -> float | None:
+def baseline_score(asset: str, now: datetime | None = None,
+                   session=None) -> float | None:
     """
     The baseline for one asset from its own persisted history.
 
     Returns None when there are not enough ticks yet (warm-up) or when the
     feature is switched off. The caller is responsible for deciding what to do
     with None - the contract is "no baseline", not "baseline is zero".
+
+    When ``session`` is provided (e.g. from a test or an ongoing transaction),
+    the query runs inside that session so it sees recently flushed but not yet
+    committed rows. Otherwise a fresh ``SessionLocal()`` is opened.
     """
     if not settings.baseline_enabled:
         return None
@@ -63,18 +68,27 @@ def baseline_score(asset: str, now: datetime | None = None) -> float | None:
     from sqlalchemy import select
 
     from app.models.db_models import BiasSnapshot
-    from app.database import SessionLocal
 
     window = settings.baseline_window_ticks
     minimum = settings.baseline_min_ticks
 
-    with SessionLocal() as session:
+    if session is not None:
         rows = session.scalars(
             select(BiasSnapshot.raw_score)
             .where(BiasSnapshot.asset == asset)
             .order_by(BiasSnapshot.timestamp_utc.desc())
             .limit(window)
         ).all()
+    else:
+        from app.database import SessionLocal
+
+        with SessionLocal() as session:
+            rows = session.scalars(
+                select(BiasSnapshot.raw_score)
+                .where(BiasSnapshot.asset == asset)
+                .order_by(BiasSnapshot.timestamp_utc.desc())
+                .limit(window)
+            ).all()
 
     scores = [float(r) for r in rows if r is not None]
     if len(scores) < minimum:
@@ -93,11 +107,13 @@ def adjusted_score(raw_score: float, baseline: float | None) -> tuple[float, flo
     Returns ``(adjusted, baseline)``. ``baseline`` is echoed so the caller can
     record it in the snapshot row without re-querying.
 
-    A score inside the tie-break band (|raw| < BASELINE_MIN_SCORE) is published
-    as-is: it is not a verdict, so normalizing it would only move noise around.
+    A truly neutral raw score (0.0) is returned as-is; otherwise the baseline
+    is always subtracted (no gate on mild scores) and the result is clamped
+    to -100..+100.
     """
     if baseline is None:
         return float(raw_score), None
-    if abs(raw_score) < settings.baseline_min_score:
-        return float(raw_score), baseline
-    return round(float(raw_score) - baseline, 4), baseline
+    if raw_score == 0.0:
+        return 0.0, baseline
+    adjusted = round(float(raw_score) - baseline, 4)
+    return max(-100.0, min(100.0, adjusted)), baseline

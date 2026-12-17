@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 
 from app import database as dbmod
 from app.main import app
@@ -208,6 +208,13 @@ def test_temporary_copy_of_live_db_starts_empty_and_records_real_recompute_flips
     with dbmod.temporary_db_copy(copy_from=src_copy) as tmp_db:
         assert tmp_db.exists()
         assert dbmod._sqlite_path_from_url(str(dbmod.engine.url)) != live_db.resolve()
+
+        # The temp copy inherits live DB rows; clear journal entries so the
+        # test starts from a clean slate regardless of live DB contents.
+        with dbmod.session_scope() as s:
+            s.execute(delete(SignalJournalEntry))
+            s.commit()
+            assert s.scalar(select(func.count(SignalJournalEntry.id))) == 0
 
         with dbmod.session_scope() as s:
             # No historical rows invented from existing live DB data

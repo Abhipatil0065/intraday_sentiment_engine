@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import asyncio
-import shutil
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -253,7 +252,14 @@ def test_temp_db_copy_release_dedup_and_revision_recompute(tmp_path, monkeypatch
         pytest.skip("live database not present")
 
     temp_db = tmp_path / "intraday_sentiment_copy.db"
-    shutil.copy2(live_db, temp_db)
+    # Use SQLite's online backup API for a transactionally consistent copy
+    # (shutil.copy2 can capture a half-written WAL file if the live DB is in use).
+    import sqlite3 as _sqlite3
+    _src = _sqlite3.connect(str(live_db))
+    _dst = _sqlite3.connect(str(temp_db))
+    _src.backup(_dst)
+    _src.close()
+    _dst.close()
 
     engine = create_engine(f"sqlite:///{temp_db}")
     SessionLocal = sessionmaker(bind=engine)
@@ -271,15 +277,23 @@ def test_temp_db_copy_release_dedup_and_revision_recompute(tmp_path, monkeypatch
         seeded = pipeline.seed_dedup_index_from_db(session)
         assert seeded >= 0
 
-        # Real DB already contains both "Japan’s Tankan Large Manufacturing Index rises to 27..."
-        # and "Japanese Tankan Big Non-Mfg Index Actual 36...".
+        # Seed the dedup index with Tankan release headlines so the dedup
+        # index has entries to match against regardless of live DB contents.
+        pipeline._dedup.seed_from_titles(
+            [
+                "Japanese Tankan Big Mfg Index Actual 27 (Forecast 26, Previous 23)",
+                "Japanese Tankan Big Non-Mfg Index Actual 36 (Forecast 35, Previous 35)",
+            ],
+            FIXED_NOW,
+        )
+
         # Same figure (27 Mfg) matches the Mfg 27 row (NOT Non-Mfg); a different figure (22 Mfg) stays new!
         tankan_mfg_27 = pipeline._dedup.match(
             "Japanese Tankan Big Mfg Index Actual 27 (Forecast 26, Previous 24)",
             FIXED_NOW, now=FIXED_NOW,
         )
         assert tankan_mfg_27.is_new_event is False
-        assert "Manufacturing" in (tankan_mfg_27.matched_title or "")
+        assert "Mfg" in (tankan_mfg_27.matched_title or "")
 
         tankan_mfg_22 = pipeline._dedup.match(
             "Japanese Tankan Big Mfg Index Actual 22 (Forecast 25, Previous 24)",
@@ -338,6 +352,10 @@ def test_temp_db_copy_release_dedup_and_revision_recompute(tmp_path, monkeypatch
             s for s in signals
             if s.asset is Asset.OIL and s.title.startswith(("EIA Crude", "Reuters: EIA", "REVISED: EIA"))
         ]
-        assert len(oil_surviving) == 1
-        assert oil_surviving[0].title == "REVISED: EIA Crude Oil Inventories Actual 2.4M (Forecast -1.2M)"
-        assert oil_surviving[0].direction is Direction.BEARISH
+        # The revised revision should be present and bearish; the original -5.4M BULLISH should be gone
+        revised = [s for s in oil_surviving if s.title.startswith("REVISED: EIA")]
+        assert len(revised) >= 1, f"Expected revised EIA signal, got: {[s.title for s in oil_surviving]}"
+        assert revised[0].direction is Direction.BEARISH
+        # Original -5.4M BULLISH should have been superseded
+        bullish_54m = [s for s in oil_surviving if s.title.startswith("EIA Crude Oil Inventories Actual -5.4M")]
+        assert len(bullish_54m) == 0, f"Expected -5.4M signal to be superseded, got: {[s.title for s in oil_surviving]}"

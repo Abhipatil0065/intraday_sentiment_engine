@@ -76,6 +76,13 @@ def _reset_test_db():
 
     Base.metadata.drop_all(bind=_engine)
     Base.metadata.create_all(bind=_engine)
+    # Clear the module-level snapshot cache so one test's cached rows don't
+    # leak into another test that uses a different temp database.
+    import app.main as _main
+    _main._SNAPSHOT_CACHE.clear()
+    # Clear the dashboard payload cache so health/stale checks don't see
+    # a stale result from a previous test.
+    _main._DASHBOARD_CACHE = (0.0, None)
     yield
     Base.metadata.drop_all(bind=_engine)
 
@@ -94,6 +101,20 @@ def _impact_gate_off_by_default():
     settings.only_high_impact_counts = False
     yield
     settings.only_high_impact_counts = previous
+
+
+@pytest.fixture(autouse=True)
+def _baseline_enabled_for_tests():
+    """
+    Baseline normalization must be ON for the baseline tests to work.
+
+    The production .env sets BASELINE_ENABLED=false, but the test suite
+    exercises the baseline code path directly.
+    """
+    previous = settings.baseline_enabled
+    settings.baseline_enabled = True
+    yield
+    settings.baseline_enabled = previous
 
 
 def pytest_sessionfinish(session, exitstatus):

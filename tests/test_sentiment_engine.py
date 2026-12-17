@@ -332,8 +332,10 @@ def test_ten_duplicates_do_not_outweigh_fresh_tier1():
     # The Tier 1 bearish should win (label BEARISH)
     assert r_bear.bias is Bias.BEARISH
     assert r_bull.bias is Bias.BULLISH
-    # Check weight instead of score (score normalizes to 100 for single-direction)
-    assert r_bear.drivers[0].weight > r_bull.drivers[0].weight
+    # Check contribution (weight × strength multiplier) instead of raw weight,
+    # because asset_sensitivity differs between CPI (GENERAL_MACRO → 0.5) and
+    # Fed policy (DOVISH_POLICY → 1.0 for equities).
+    assert r_bear.drivers[0].contribution > r_bull.drivers[0].contribution
 
 
 def test_first_report_weighs_more_than_fifth_in_cluster():

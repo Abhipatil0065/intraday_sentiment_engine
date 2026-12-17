@@ -80,6 +80,8 @@ def test_health_and_payload_agree_on_llm_status(client, monkeypatch):
     """The two endpoints must never disagree about LLM health."""
     for state in ("ok", "degraded", "disabled"):
         monkeypatch.setattr(llm_client, "llm_status", lambda s=state: s)
+        import app.main as _main
+        _main._DASHBOARD_CACHE = (0.0, None)
         payload = client.get("/api/dashboard").json()
         health = client.get("/api/health").json()
         assert payload["status"]["llm_status"] == state

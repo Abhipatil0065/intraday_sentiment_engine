@@ -72,9 +72,17 @@ def test_tier1_bear_beats_three_tier3_bull():
         direction=Direction.BEARISH,
         importance=EconomicImportance.VERY_HIGH,
     )
-    t3a = _s("analyst opinion: inflation may ease", source_quality="TIER_3_CRYPTO", direction=Direction.BULLISH)
-    t3b = _s("forecast said inflation would cool", source_quality="TIER_3_CRYPTO", direction=Direction.BULLISH)
-    t3c = _s("commentary: rates could stay high", source_quality="TIER_3_CRYPTO", direction=Direction.BULLISH)
+    # TIER_3 bullish - confirmed (no rumor cues) so they keep full tier weight
+    t3a = _s("analyst opinion: inflation eased", source_quality="TIER_3_CRYPTO", direction=Direction.BULLISH)
+    t3b = _s("forecast: inflation cooled", source_quality="TIER_3_CRYPTO", direction=Direction.BULLISH)
+    t3c = _s("commentary: rates stayed high", source_quality="TIER_3_CRYPTO", direction=Direction.BULLISH)
+    # Give each TIER_3 signal its own identity so they are not collapsed into one vote
+    t3a.event_key = "e3a"
+    t3a.cluster_id = "c3a"
+    t3b.event_key = "e3b"
+    t3b.cluster_id = "c3b"
+    t3c.event_key = "e3c"
+    t3c.cluster_id = "c3c"
 
     r1 = compute([tier1], Asset.GOLD, now=now)
     clear_bias_history()

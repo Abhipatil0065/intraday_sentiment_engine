@@ -118,7 +118,7 @@ def test_published_final_weight_is_the_weight_the_score_used(tmp_path):
 
         # --- what the engine published ---
         snap = (session.query(models.SentimentSnapshot)
-                .filter_by(asset="XAUUSD", scope="CURRENT").one())
+                .filter_by(asset="XAUUSD", scope="CURRENT", timeframe="day").one())
         published_score = snap.score
         raw_score = snap.raw_score
 
@@ -194,7 +194,7 @@ def test_duplicate_row_weight_is_not_double_counted(tmp_path):
         session.commit()
 
         snap = (session.query(models.SentimentSnapshot)
-                .filter_by(asset="XAUUSD", scope="CURRENT").one())
+                .filter_by(asset="XAUUSD", scope="CURRENT", timeframe="day").one())
 
     assert snap.raw_score == 100.0, (
         "one unanimous vote must score +100; a different value means the "
@@ -273,7 +273,7 @@ def test_score_reconstructible_from_published_weights(tmp_path):
         session.commit()
 
         snap = (session.query(models.SentimentSnapshot)
-                .filter_by(asset="XAUUSD", scope="CURRENT").one())
+                .filter_by(asset="XAUUSD", scope="CURRENT", timeframe="day").one())
         rows = session.query(models.AssetImpact).filter_by(
             asset="XAUUSD").all()
 
@@ -331,7 +331,7 @@ def test_published_weights_match_the_aggregation_inputs(tmp_path):
         session.commit()
 
         snap = (session.query(models.SentimentSnapshot)
-                .filter_by(asset="XAUUSD", scope="CURRENT").one())
+                .filter_by(asset="XAUUSD", scope="CURRENT", timeframe="day").one())
         rows = session.query(models.AssetImpact).filter_by(
             asset="XAUUSD").all()
 

@@ -181,9 +181,8 @@ def test_build_payload_exposes_current_for_every_asset(tmp_path):
         payload = build_payload(session)
 
     assets = payload["assets"]
-    # Step 6 (Option A): EQUITY is no longer in assets[] - it's served via
-    # the top-level "equity" key. Only XAUUSD, XAGUSD, BTCUSD remain.
-    assert {"XAUUSD", "XAGUSD", "BTCUSD"} == {a["asset"] for a in assets}
+    # All five assets (XAUUSD, XAGUSD, BTCUSD, EQUITY, USOIL) appear in assets[]
+    assert {"XAUUSD", "XAGUSD", "BTCUSD", "EQUITY", "USOIL"} == {a["asset"] for a in assets}
 
     for entry in assets:
         assert "current" in entry, f"{entry['asset']}: no current block"
