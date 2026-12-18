@@ -111,8 +111,8 @@ def parse_source_config(raw: str | None) -> list[SourceSpec]:
 
 
 QUALITY_MULTIPLIER: dict[str, float] = {
-    "TIER_1_OFFICIAL": 1.15,   # central banks, government agencies
-    "TIER_2_MAJOR": 1.00,      # major financial news organisations
-    "TIER_3_CRYPTO": 0.92,     # reputable crypto press
-    "TIER_4_OTHER": 0.82,      # everything else - down-weighted
+    "TIER_1_OFFICIAL": 1.00,   # scoring weight equalized across all sources
+    "TIER_2_MAJOR": 1.00,      # scoring weight equalized across all sources
+    "TIER_3_CRYPTO": 1.00,     # scoring weight equalized across all sources
+    "TIER_4_OTHER": 1.00,      # scoring weight equalized across all sources
 }
