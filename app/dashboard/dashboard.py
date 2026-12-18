@@ -183,7 +183,11 @@ def render_block(block: dict, label: str, accent: str,
             st.markdown(f"**{label}**")
             st.caption(accent)
         with c2:
-            st.markdown(f"**{label_txt} {pct}%**", unsafe_allow_html=False)
+            st.markdown(
+                f"<span style='background:{verdict_color};color:#ffffff;font-weight:700;"
+                f"padding:2px 8px;border-radius:4px'>{label_txt} {pct}%</span>",
+                unsafe_allow_html=True,
+            )
         with c3:
             conv = conviction_label(score, confidence, contradiction)
             conv_color = {"STRONG": BULL, "MODERATE": GOLD, "WEAK": NEU}.get(conv, NEU)
@@ -203,7 +207,11 @@ def render_block(block: dict, label: str, accent: str,
         # Flip stamp / since
         since = block.get("bias_since_utc")
         if since:
-            st.caption(f"Stance since: {since}")
+            st.caption(
+                f"<span style='color:{verdict_color};font-weight:700'>"
+                f"Stance since: {since}</span>",
+                unsafe_allow_html=True,
+            )
 
         # Bull/bear bar
         st.plotly_chart(bar_figure(bull_pct, bear_pct), use_container_width=True)
@@ -277,13 +285,18 @@ def render_equity_card(equity: dict | None) -> None:
     note = equity.get("note") or ""
 
     accent = _asset_colour("EQUITY")
+    verdict_color = BULL if label_txt == "BULLISH" else BEAR if label_txt == "BEARISH" else NEU
     with st.container(border=True):
         c1, c2, c3 = st.columns([3, 1, 2])
         with c1:
             st.markdown(f"**{title}**")
             st.caption(f"Region: {region} &middot; {symbol}")
         with c2:
-            st.markdown(f"**{label_txt} {pct}%**")
+            st.markdown(
+                f"<span style='background:{verdict_color};color:#ffffff;font-weight:700;"
+                f"padding:2px 8px;border-radius:4px'>{label_txt} {pct}%</span>",
+                unsafe_allow_html=True,
+            )
         with c3:
             conf_label = equity.get("confidence_label", "LOW")
             conv = conviction_label(float(equity.get("score", 0) or 0), confidence, contradiction)

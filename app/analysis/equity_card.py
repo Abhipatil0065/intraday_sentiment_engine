@@ -490,12 +490,18 @@ def build_equity_card(all_signals: Sequence[WeightedSignal],
     info = EQUITY_SESSION_MAP.get(active, {})
     region = _region_of(active)
     drivers = []
-    for d in (result.drivers or [])[:3]:
-        direc = d.direction.value if isinstance(d.direction, Direction) else str(d.direction)
-        drivers.append({"title": d.title,
-                        "contribution": round(float(d.contribution), 4),
-                        "direction": direc,
-                        "weight": round(float(d.weight), 4)})
+    # Show BOTH sides, side by side: the engine already splits its drivers into
+    # bull_drivers / bear_drivers (each capped at 3). result.drivers carries only
+    # the leading side, so reading it alone hides the opposing side's headlines -
+    # that is why a BULLISH card hid its bear drivers and a BEARISH card hid its
+    # bull drivers (and mislabeled them under bull_headlines).
+    for side in (result.bull_drivers or []), (result.bear_drivers or []):
+        for d in list(side)[:3]:
+            direc = d.direction.value if isinstance(d.direction, Direction) else str(d.direction)
+            drivers.append({"title": d.title,
+                            "contribution": round(float(d.contribution), 4),
+                            "direction": direc,
+                            "weight": round(float(d.weight), 4)})
     bias = result.bias.value if isinstance(result.bias, Bias) else str(result.bias)
     # Same rule as the asset cards (label/percentage consistency): the payload
     # score must sit on the label's side, so a tie-break that named the other
@@ -570,11 +576,14 @@ def to_payload(card: EquityCardResult) -> dict:
         "bear": _bear_w,
         "neutral_label": _neutral_label,
         "evidence_detail": _evidence_detail,
-        "bull_headlines": [
-            d.get("title", "") for d in (list(card.drivers) or []) if isinstance(d, dict)
-        ][:3],
-        "bear_headlines": [],
     }
+    _drivers = [d for d in (list(card.drivers) or []) if isinstance(d, dict)]
+    result["bull_headlines"] = [
+        d.get("title", "") for d in _drivers if str(d.get("direction", "")).upper() == "BULLISH"
+    ][:3]
+    result["bear_headlines"] = [
+        d.get("title", "") for d in _drivers if str(d.get("direction", "")).upper() == "BEARISH"
+    ][:3]
     # Step 8: pass the same tie-break flag the asset cards use, derived from the
     # card's own raw score, so a balanced regional verdict reads NEUTRAL 50/50
     # instead of a forced 51/49 lean.

@@ -217,6 +217,61 @@ def llm_status() -> str:
     return "ok"
 
 
+def llm_providers_status() -> dict[str, dict]:
+    """
+    Return per-provider LLM status for the dashboard header.
+
+    Each configured provider (groq, google, nvidia) gets an entry with its
+    configured model name and a status:
+      - "ok"       - provider has an API key and is the active/healthy provider
+      - "degraded" - provider has a key but the circuit breaker is open
+      - "disabled" - LLM not configured at all
+      - "standby"  - provider has a key but is not the active provider
+      - "not_configured" - no API key for this provider
+
+    The active provider is determined by which key settings.has_llm uses
+    (llm_api_key -> nvidia by default). Groq and Google keys are read from
+    environment variables directly.
+    """
+    result: dict[str, dict] = {}
+    cb = _CIRCUIT_BREAKER
+    cb_open = cb is not None and cb.is_open
+    active_has_key = bool(settings.llm_api_key.strip())
+
+    providers = {
+        "groq": (
+            settings.groq_api_key,
+            settings.groq_model,
+        ),
+        "google": (
+            settings.google_api_key,
+            settings.google_model,
+        ),
+        "nvidia": (
+            settings.llm_api_key,
+            settings.llm_model,
+        ),
+    }
+
+    for name, (key, model) in providers.items():
+        has_key = bool(key and key.strip())
+        if not has_key:
+            result[name] = {"status": "not_configured", "model": model}
+        elif not active_has_key:
+            result[name] = {"status": "disabled", "model": model}
+        elif name == "nvidia":
+            # NVIDIA is the default active provider (llm_api_key maps to it)
+            if cb_open:
+                result[name] = {"status": "degraded", "model": model}
+            else:
+                result[name] = {"status": "ok", "model": model}
+        else:
+            # Groq / Google have keys configured but are not the active provider
+            result[name] = {"status": "standby", "model": model}
+
+    return result
+
+
 async def get_client() -> httpx.AsyncClient:
     global _CLIENT, _CLIENT_LOOP
     try:

@@ -105,6 +105,30 @@ class Settings(BaseSettings):
         default=True, validation_alias=AliasChoices("LLM_ENABLED")
     )
 
+    # ---- Multi-provider LLM (failover chain: Groq -> Google -> NVIDIA) ----
+    groq_api_key: str = Field(
+        default="", validation_alias=AliasChoices("GROQ_API_KEY")
+    )
+    groq_base_url: str = Field(
+        default="https://api.groq.com/openai/v1",
+        validation_alias=AliasChoices("GROQ_BASE_URL")
+    )
+    groq_model: str = Field(
+        default="openai/gpt-oss-20b",
+        validation_alias=AliasChoices("GROQ_MODEL")
+    )
+    google_api_key: str = Field(
+        default="", validation_alias=AliasChoices("GOOGLE_API_KEY")
+    )
+    google_base_url: str = Field(
+        default="https://generativelanguage.googleapis.com/v1beta",
+        validation_alias=AliasChoices("GOOGLE_BASE_URL")
+    )
+    google_model: str = Field(
+        default="gemini-3.5-flash-lite",
+        validation_alias=AliasChoices("GOOGLE_MODEL")
+    )
+
     # ---------------- ingestion ----------------
     poll_interval_seconds: int = 180
     article_fetch_enabled: bool = True

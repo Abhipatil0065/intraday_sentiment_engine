@@ -870,6 +870,7 @@ def build_payload(session) -> dict:
             # read LIVE or STOPPED and a degraded model was indistinguishable
             # from a healthy one.
             "llm_status": llm_client.llm_status(),
+            "llm_providers": llm_client.llm_providers_status(),
             "llm_requests_per_minute": settings.llm_requests_per_minute,
             "llm_requests_used_last_min": llm_client.requests_in_window(),
             "llm_fallback_pct": fb.get("pct", 0.0),
@@ -953,6 +954,7 @@ def health():
             "status": status_label,
             "llm_enabled": settings.has_llm,
             "llm_status": llm_client.llm_status(),
+            "llm_providers": llm_client.llm_providers_status(),
             "analysis_mode": "llm" if settings.has_llm else "heuristic",
             "llm_requests_per_minute": settings.llm_requests_per_minute,
             "llm_requests_used_last_min": llm_client.requests_in_window(),
