@@ -10,24 +10,19 @@ This module owns the end-to-end control flow. The background scheduler calls
 
 from __future__ import annotations
 
-import asyncio
 import atexit
 import os
-from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import and_, delete, exists, func, or_, select
-from sqlalchemy.orm import selectinload
 
 from app.analysis import llm_client, release_surprise
-from app.analysis.cue_rules import detect_category, detect_importance
 from app.analysis.economic_impact import (
     CalendarSignal,
     signals_for_events,
     to_calendar_summary,
 )
-from app.analysis.cue_rules import detect_category, detect_importance
 from app.analysis.economic_impact import (
     headline as calendar_headline,
 )
@@ -104,9 +99,6 @@ _calendar_events: list = []
 CALENDAR_NEWS_DUP_FACTOR = 0.35
 # Session-aware global equity card from the most recent recompute (NOW-only).
 _last_equity_card: dict | None = None
-_last_equity_region_cards: dict[str, dict] | None = None
-_PRECOMPUTED_LLM: ContextVar[dict[str, tuple] | None] = ContextVar("_PRECOMPUTED_LLM", default=None)
-_SUPPRESSED_TODAY_GUIDS: ContextVar[set[str] | None] = ContextVar("_SUPPRESSED_TODAY_GUIDS", default=None)
 # The weighted signals that produced it, kept so the API can re-score the
 # equity card the instant a session opens without waiting for the next tick.
 # A session boundary must not cost a full poll interval (180s) of a stale
@@ -137,15 +129,6 @@ HEALTH_STALE_MINUTES = 15
 # the ~120s budget even when the LLM endpoint is degraded.
 LLM_BATCH_LIMIT = 15
 
-# Background LLM worker: processes queued articles asynchronously so the cycle
-# never waits on the model. The cycle saves a heuristic (keyword) result and
-# queues the article; the worker calls the LLM and replaces the provisional
-# verdict. Never counted twice - stats are recorded once when the LLM result
-# lands.
-_LLM_WORKER_QUEUE: asyncio.Queue | None = None
-_LLM_WORKER_TASK: asyncio.Task | None = None
-_LLM_WORKER_STARTED = False
-
 # Source-quality tiers, ordered best-first. The priority sort below uses this to
 # rank a batch before the LLM cap is applied, so the 15 most trustworthy /
 # freshest articles get model attention and the tail falls back to heuristics.
@@ -172,67 +155,40 @@ def _make_aware(dt: datetime | None) -> datetime | None:
     return dt
 
 
-def _safe_int_setting(name: str, default: int) -> int:
-    val = getattr(settings, name, default)
-    if isinstance(val, bool) or not isinstance(val, (int, float)):
-        return default
-    return int(val)
-
-
-def _fresh_cutoff_seconds() -> float:
-    return max(60.0, float(_safe_int_setting("llm_queue_expiry_minutes", 120)) * 60.0)
-
-
-def _is_stale_for_llm(published: datetime | None, now_utc: datetime) -> bool:
-    if published is None:
-        return False
-    return (now_utc - _make_aware(published)).total_seconds() > _fresh_cutoff_seconds()
-
-
-_PRIORITY_IMPORTANCE_RANK = {
-    EconomicImportance.VERY_HIGH: 0,
-    EconomicImportance.HIGH: 1,
-    EconomicImportance.MEDIUM: 2,
-    EconomicImportance.LOW: 3,
-}
-
-
-def _priority_sort_articles(articles: list, *, now: datetime | None = None) -> list:
+def _priority_sort_articles(articles: list) -> list:
     """
-    Sort a fetched batch so fresh high-impact articles reach the LLM cap first.
+    Sort a fetched batch so the highest-priority articles reach the LLM cap.
 
     Order, in priority:
-      1. freshness      - within the LLM freshness window before stale backlog.
-      2. est_importance - VERY_HIGH / HIGH cues before MEDIUM / LOW chatter.
-      3. source_quality - TIER_1_OFFICIAL first, then TIER_2_MAJOR, etc.
-      4. published_at   - newest first (parsed from published_raw).
-      5. title          - stable tiebreaker so the sort is deterministic.
-    """
-    ref_now = _make_aware(now) if now is not None else T.now_utc()
-    ref_epoch = ref_now.timestamp()
-    cutoff_sec = _fresh_cutoff_seconds()
+      1. source_quality  - TIER_1_OFFICIAL first, then TIER_2_MAJOR, etc.
+      2. published_at    - newest first (parsed from published_raw).
+      3. title           - stable tiebreaker so the sort is deterministic.
 
+    Why this matters: LLM_BATCH_LIMIT caps model calls per tick, and without a
+    sort the cap is hit in arrival order - a rush of Tier 4 social-media noise
+    can consume every slot and leave a Tier 1 central-bank release to heuristics.
+    Sorting first means the 15 most important articles are the ones classified
+    by the model; the remainder are still ingested and scored, just deterministically.
+
+    Note on importance: RawArticle carries no importance field - importance is a
+    CLASSIFICATION output (see cue_rules.detect_importance), so it cannot be a
+    sort input here without classifying first, which defeats the purpose of the
+    cap. Source quality is the pre-classification proxy that best predicts it:
+    official statistical releases and central-bank statements outrank wire
+    copy, which outranks aggregator chatter.
+    """
     def _key(art):
-        title = getattr(art, "title", "") or ""
         quality_rank = _SOURCE_QUALITY_RANK.get(
             (getattr(art, "source_quality", "") or "").upper(), 99)
         published = getattr(art, "published_raw", None)
+        # Newest first: later timestamps sort before earlier ones, so negate the
+        # rank. Unparseable / missing timestamps sort last (rank 999) rather than
+        # being silently dropped - they are still ingested, just deprioritised.
         try:
-            pub_ts = _parse_timestamp_rank(published)
+            ts_rank = -_parse_timestamp_rank(published)
         except Exception:
-            pub_ts = 0.0
-        is_stale = 0 if (pub_ts > 0.0 and (ref_epoch - pub_ts) <= cutoff_sec) else 1
-        cat = detect_category(title)
-        imp = detect_importance(title, cat)
-        # Central bank decisions rank at least as high as a signal or preview
-        # of one: a CENTRAL_BANK headline sorts at VERY_HIGH level even when
-        # detect_importance returns only HIGH (e.g. "Fed holds rates steady").
-        if cat is NewsCategory.CENTRAL_BANK:
-            imp_rank = 0  # VERY_HIGH
-        else:
-            imp_rank = _PRIORITY_IMPORTANCE_RANK.get(imp, 2)
-        ts_rank = -pub_ts if pub_ts > 0.0 else 999.0
-        return (is_stale, imp_rank, quality_rank, ts_rank, title.lower())
+            ts_rank = 999
+        return (quality_rank, ts_rank, (getattr(art, "title", "") or "").lower())
 
     return sorted(articles, key=_key)
 
@@ -324,16 +280,6 @@ def seed_dedup_index_from_db(session) -> int:
     return len(titles)
 
 
-def _load_suppressed_today_guids(session) -> set[str]:
-    return {
-        g for (g,) in session.execute(
-            select(DroppedArticle.guid).where(
-                DroppedArticle.dropped_day == _current_market_day_key(),
-            )
-        ).all()
-    }
-
-
 def _guid_suppressed(session, guid: str) -> bool:
     """
     True when this guid was deleted earlier TODAY under the one-shot policy.
@@ -345,9 +291,6 @@ def _guid_suppressed(session, guid: str) -> bool:
 
     Scoped to the current trading day, so a new day re-admits the story.
     """
-    cached = _SUPPRESSED_TODAY_GUIDS.get()
-    if cached is not None:
-        return guid in cached
     found = session.scalar(
         select(DroppedArticle.dropped_day).where(
             DroppedArticle.guid == guid,
@@ -937,54 +880,29 @@ async def _ingest_article(art: RawArticle, session, stats: IngestStats,
     session.commit()
     row = session.merge(row)
     prefilter_kind = _prefilter_skip_reason(art, dedupe, is_fj) if allow_prefilter else None
-    if (
-        prefilter_kind is None
-        and allow_prefilter
-        and use_llm
-        and not is_fj
-        and _is_stale_for_llm(published, now_utc)
-    ):
-        prefilter_kind = "stale"
-
-    # Always compute a heuristic (keyword) result first - this is the
-    # provisional verdict the dashboard shows immediately.
-    from app.analysis.news_classifier import heuristic_analyze
-    heuristic_result = heuristic_analyze(art.title, art.body)
-
-    llm_ok = False
-    effective_use_llm = False
-
+    effective_use_llm = bool(use_llm and prefilter_kind is None)
     if prefilter_kind is not None:
-        if prefilter_kind == "stale":
-            # Stale backlog is queued for background LLM (not skipped outright)
-            # so the overflow queue can pick it up later.
-            heuristic_result.note = "Stale backlog queued for LLM; heuristic provisional."
-            skip_reason = "batch_cap"
-        elif prefilter_kind == "duplicate":
-            heuristic_result.note = "Duplicate event skipped LLM; heuristic used."
-            skip_reason = "prefilter"
-        else:  # "irrelevant"
-            heuristic_result.note = "Irrelevant/pure-price item skipped LLM; heuristic used."
-            skip_reason = "prefilter"
-        analysis = heuristic_result
-    elif use_llm:
-        # Passed prefilter and LLM is enabled: attempt a synchronous model call.
-        # When called from run_once, use_llm=False after the batch cap so the
-        # cycle never blocks on more than LLM_BATCH_LIMIT model calls.
-        try:
-            if llm_slot_used is not None:
-                llm_slot_used.append(True)
-            analysis, llm_ok, skip_reason = await analyze_article(art.title, art.body)
-        except Exception:  # noqa: BLE001 - fallback is mandatory
-            analysis = heuristic_result
-            llm_ok = False
-            skip_reason = "error"
-        effective_use_llm = llm_ok
+        from app.analysis.news_classifier import heuristic_analyze
+
+        analysis = heuristic_analyze(art.title, art.body)
+        analysis.note = (
+            "Duplicate event skipped LLM; heuristic used."
+            if prefilter_kind == "duplicate"
+            else "Irrelevant/pure-price item skipped LLM; heuristic used."
+        )
+        llm_ok = False
+        skip_reason = "prefilter"
+    elif effective_use_llm:
+        if llm_slot_used is not None:
+            llm_slot_used.append(True)
+        analysis, llm_ok, skip_reason = await analyze_article(art.title, art.body)
     else:
-        # LLM disabled or cycle mode: queue for background LLM.
-        heuristic_result.note = "Queued for LLM; heuristic provisional."
+        from app.analysis.news_classifier import heuristic_analyze
+
+        analysis = heuristic_analyze(art.title, art.body)
+        analysis.note = "LLM batch cap reached; heuristic provisional (queued for LLM)."
+        llm_ok = False
         skip_reason = "batch_cap"
-        analysis = heuristic_result
     for asset_analysis in getattr(analysis, "assets", ()):
         asset_analysis.market_label = T.market_status_label(asset_analysis.asset, published)
 
@@ -1005,18 +923,18 @@ async def _ingest_article(art: RawArticle, session, stats: IngestStats,
         _drop_low_impact_article(session, row, analysis, stats)
         return None
 
-    if skip_reason == "prefilter":
+    if prefilter_kind is not None:
         stats.llm_new_skipped_prefilter += 1
-    elif llm_ok:
-        stats.llm_new_ok += 1
-    elif skip_reason == "circuit_breaker":
-        stats.llm_new_skipped_breaker += 1
-    elif skip_reason == "batch_cap":
-        # Queued for background LLM - provisional heuristic result stored.
-        stats.llm_new_skipped_batch += 1
+    elif effective_use_llm:
+        if llm_ok:
+            stats.llm_new_ok += 1
+        elif skip_reason == "circuit_breaker":
+            stats.llm_new_skipped_breaker += 1
+        else:
+            stats.llm_new_failed += 1
     else:
-        # LLM error/timeout/no-key - heuristic kept, counted as failed.
-        stats.llm_new_failed += 1
+        # Overflow beyond LLM_BATCH_LIMIT queued for next tick
+        stats.llm_new_skipped_batch += 1
 
     row.category = analysis.category.value
     row.importance = analysis.importance.value
@@ -1319,12 +1237,7 @@ def _recompute_sentiment(session, stats: IngestStats, *,
     from app.analysis.sentiment_engine import _signal_weight
 
     rows = session.scalars(
-        select(NewsArticle)
-        .where(news_day_predicate(ref_now))
-        .options(
-            selectinload(NewsArticle.impacts),
-            selectinload(NewsArticle.event_links).selectinload(ArticleEvent.event),
-        )
+        select(NewsArticle).where(news_day_predicate(ref_now))
     ).all()
 
     # Overnight admission: rows the morning brief judged while the laptop was
@@ -1568,7 +1481,7 @@ def _recompute_sentiment(session, stats: IngestStats, *,
         if is_correction_or_retraction(r.title) and r.published_at_utc is not None
     ]
     signals = supersede_corrected_signals(signals, extra_retractions=extra_retractions)
-    signals = cluster_signals(signals, window_hours=0.5, run_supersede=False)
+    signals = cluster_signals(signals, window_hours=0.5)
 
     # TASK 1: persist the weight the aggregation actually summed. Writing this
     # before cluster_signals() would publish the pre-cluster weight, so the
@@ -1766,7 +1679,7 @@ def _recompute_sentiment(session, stats: IngestStats, *,
     # Session-aware global equity card: NOW-only, in-memory, never persisted.
     # No SentimentSnapshot / BiasSnapshot rows - the frontend keys flip state
     # by the region field in the payload.
-    global _last_equity_card, _last_equity_signals, _last_equity_region_cards
+    global _last_equity_card, _last_equity_signals
     equity_region_cards = None
     try:
         from app.analysis.equity_card import (
@@ -1778,11 +1691,9 @@ def _recompute_sentiment(session, stats: IngestStats, *,
         _last_equity_signals = list(signals)
         _last_equity_card = to_payload(build_equity_card(signals, now=ref_now))
         equity_region_cards = build_all_equity_cards(signals, now=ref_now)
-        _last_equity_region_cards = equity_region_cards
     except Exception as exc:  # noqa: BLE001 - equity card never breaks a poll
         log.debug("equity card build failed: %s", exc)
         _last_equity_card = None
-        _last_equity_region_cards = None
 
     # Signal Journal: append-only log when any tracked asset or Equity region
     # transitions between BULLISH, BEARISH, and NEUTRAL. Never alters scoring.
@@ -1836,13 +1747,6 @@ def current_equity_signals() -> list:
 def current_equity_card() -> dict | None:
     """Read-only view of the most recent equity card (a copied dict)."""
     return dict(_last_equity_card) if _last_equity_card else None
-
-
-def current_equity_region_cards() -> dict[str, dict] | None:
-    """Cached regional equity payloads (US/EUROPE/ASIA) from last recompute."""
-    if not _last_equity_region_cards:
-        return None
-    return {k: dict(v) for k, v in _last_equity_region_cards.items()}
 
 
 def _is_article_today_query(published: datetime | None) -> bool:
@@ -2075,93 +1979,6 @@ def _purge_unroutable_impacts(session) -> int:
         return 0
 
 
-def _prepare_tick_context_sync() -> tuple[set[str], set[str]]:
-    """Short read session: ensure dedup seeded and snapshot existing/dropped guids."""
-    with session_scope() as session:
-        seed_dedup_index_from_db(session)
-        existing = _load_existing_guids(session)
-        suppressed = _load_suppressed_today_guids(session)
-    return existing, suppressed
-
-
-def _plan_llm_candidates(
-    articles: list,
-    existing: set[str],
-    suppressed: set[str],
-    max_slots: int,
-    now_utc: datetime,
-) -> list[RawArticle]:
-    """Pick up to ``max_slots`` fresh high-impact non-duplicate articles before LLM calls."""
-    if max_slots <= 0 or not articles:
-        return []
-    shadow = _dedup.clone()
-    now_ref = T.now_utc()
-    selected: list[RawArticle] = []
-    for art in articles:
-        if len(selected) >= max_slots:
-            break
-        if art.guid in existing:
-            continue
-        is_fj = _is_fj_session_report_sync(art)
-        if not is_fj and art.guid in suppressed:
-            continue
-        published, _label = parse_timestamp(art.published_raw)
-        if published is None:
-            continue
-        if is_fj:
-            if not _fj_session_report_is_admissible(published):
-                continue
-        else:
-            if not within_rolling_window(published, now=now_ref) or not within_max_age(published, now=now_ref):
-                continue
-            if _is_stale_for_llm(published, now_utc):
-                continue
-        dedupe = shadow.match(art.title, _make_aware(published), now=now_utc)
-        if _prefilter_skip_reason(art, dedupe, is_fj) is not None:
-            continue
-        selected.append(art)
-    return selected
-
-
-def _finalize_tick_sync(
-    run_id: int | None,
-    stats: IngestStats,
-) -> tuple[datetime, dict]:
-    """Run retention, cleanup, alerts, sentiment recompute, and health cache off the event loop."""
-    with session_scope() as session:
-        stats.purged = purge_old_news(session)
-        unroutable = _purge_unroutable_impacts(session)
-        log.info("Removed %d unroutable asset_impact rows", unroutable)
-
-        from app.services.alerts import evaluate_and_emit
-        evaluate_and_emit(session, stats)
-
-        _recompute_sentiment(session, stats)
-
-        if run_id is not None:
-            run_row = session.get(PipelineRun, run_id)
-            if run_row is not None:
-                run_row.articles_new = stats.new_today
-                run_row.articles_rejected = stats.rejected
-                run_row.llm_errors = stats.llm_new_failed + stats.llm_backlog_failed
-                run_row.status = "ok"
-                run_row.finished_at = T.now_utc()
-
-        metrics: dict = {}
-        try:
-            last_art = session.query(func.max(NewsArticle.published_at_utc)).scalar()
-            last_snap = session.query(func.max(SentimentSnapshot.computed_at)).scalar()
-            metrics = {
-                "last_article_utc": last_art.isoformat() if last_art else None,
-                "last_snapshot_utc": last_snap.isoformat() if last_snap else None,
-                "llm_fallback": compute_llm_fallback_metrics(session),
-            }
-        except Exception as exc:  # noqa: BLE001
-            log.debug("health metrics cache update skipped: %s", exc)
-
-    return T.now_utc(), metrics
-
-
 async def run_once() -> IngestStats:
     """
     Execute one full pipeline pass.
@@ -2169,7 +1986,7 @@ async def run_once() -> IngestStats:
     Never raises - errors are logged and returned in ``stats.errors`` so the
     scheduler keeps running.
     """
-    global _running, _last_update, _last_successful_tick, _news_since_update, _calendar_signals, _calendar_events, _tick_started_at, _health_metrics
+    global _running, _last_update, _last_successful_tick, _news_since_update, _calendar_signals, _calendar_events, _tick_started_at
 
     from app.database import assert_not_live_db
     assert_not_live_db()
@@ -2186,10 +2003,9 @@ async def run_once() -> IngestStats:
     _tick_started_at = T.now_utc()
     stats = IngestStats()
     started = _tick_started_at
-    run_id = None
 
     try:
-        # 1) INGESTION (async network I/O, no DB lock) --------------------
+        # 1) INGESTION ---------------------------------------------------
         report = await fetch_all_news()
         stats.fetched = len(report.articles)
         stats.errors.extend(report.errors)
@@ -2205,106 +2021,177 @@ async def run_once() -> IngestStats:
         stats.calendar_events = len(events)
         stats.calendar_signals = len(_calendar_signals)
 
-        # 2) READ CONTEXT (short read session off the event loop) --------
-        existing, suppressed = await asyncio.to_thread(_prepare_tick_context_sync)
+        with session_scope() as session:
+            # STEP 9.2: reseed the dedup index from stored headlines once per
+            # process so a restart does not re-admit today's events.
+            seed_dedup_index_from_db(session)
+            # Bookkeeping row for the dashboard's last-run panel. It is
+            # best-effort: a transient SQLite write lock (e.g. the morning
+            # brief holding an open write transaction) must never abort the
+            # whole pass. When this insert failed in the past, the exception
+            # unwound run_once() before _last_successful_tick was stamped, so
+            # /api/health stayed 503 no_tick_completed and the dashboard pill
+            # read "NO TICK" forever.
+            run_row: PipelineRun | None = None
+            run_id = None
+            try:
+                run_row = PipelineRun(
+                    started_at=started, status="running",
+                    articles_fetched=stats.fetched,
+                    detail={"sources_polled": report.sources_polled,
+                            "sources_ok": report.sources_ok},
+                )
+                session.add(run_row)
+                session.flush()
+                run_id = run_row.id
+            except Exception as exc:  # noqa: BLE001 - bookkeeping is best-effort
+                log.warning("Pipeline run row skipped (best-effort): %s", exc)
+                run_row = None
+                run_id = None
 
-        plan_now = T.now_utc()
-        report.articles = _priority_sort_articles(report.articles, now=plan_now)
+            existing = _load_existing_guids(session)
+            new_articles: list[NewsArticle] = []
 
-        # 3) LLM pre-classification is handled by the background worker
-        #    (see _llm_worker_loop). The cycle saves heuristic results and
-        #    queues articles for background LLM - it never waits on the model.
+            # CHANGE 7: rank the fetched batch BEFORE the LLM cap is applied,
+            # so the 15 highest-priority articles get model attention. Without
+            # this the cap is hit in arrival order and a rush of low-quality
+            # noise can consume every slot, leaving a Tier 1 release to
+            # heuristics. Sort is by source_quality then published_at (newest
+            # first); every article is still ingested, only the classification
+            # mode differs.
+            report.articles = _priority_sort_articles(report.articles)
 
-        # 4a) FAST INGEST (bounded LLM calls in cycle; rest handled by
-        #    background worker) ------------------------------------------
-        sup_tok = _SUPPRESSED_TODAY_GUIDS.set(suppressed)
-        new_articles: list[NewsArticle] = []
-        llm_calls = 0
-        try:
-            with session_scope() as session:
-                try:
-                    run_row = PipelineRun(
-                        started_at=started, status="running",
-                        articles_fetched=stats.fetched,
-                        detail={"sources_polled": report.sources_polled,
-                                "sources_ok": report.sources_ok},
-                    )
-                    session.add(run_row)
-                    session.flush()
-                    run_id = run_row.id
-                except Exception as exc:  # noqa: BLE001 - bookkeeping is best-effort
-                    log.warning("Pipeline run row skipped (best-effort): %s", exc)
-                    run_id = None
-
-                for art in report.articles:
-                    if art.guid in existing:
-                        if _is_fj_session_report_sync(art):
-                            log.debug(
-                                "FJ-SESSION DUP (guid already in DB): %r guid=%s",
-                                art.title[:80], art.guid,
-                            )
-                        continue
-                    use_llm = settings.has_llm and llm_calls < LLM_BATCH_LIMIT
-                    slot_used: list[bool] = []
-                    try:
-                        row = await _ingest_article(
-                            art, session, stats, use_llm,
-                            allow_prefilter=True, llm_slot_used=slot_used,
+            llm_calls = 0
+            for art in report.articles:
+                if art.guid in existing:
+                    if _is_fj_session_report_sync(art):
+                        log.debug(
+                            "FJ-SESSION DUP (guid already in DB): %r guid=%s",
+                            art.title[:80], art.guid,
                         )
-                        if slot_used:
-                            llm_calls += 1
-                        if row is not None:
-                            existing.add(art.guid)
-                            new_articles.append(row)
-                        elif _is_fj_session_report_sync(art):
-                            log.debug(
-                                "FJ-SESSION REJECTED by _ingest_article: %r guid=%s",
-                                art.title[:80], art.guid,
+                    continue
+                # Cap LLM classifications per tick. Once the batch limit is
+                # reached, remaining new articles get deterministic heuristics
+                # so a degraded endpoint cannot turn one tick into a 10-minute
+                # slog. Heuristics are always available and correct.
+                use_llm = settings.has_llm and llm_calls < LLM_BATCH_LIMIT
+                slot_used: list[bool] = []
+                try:
+                    row = await _ingest_article(
+                        art, session, stats, use_llm,
+                        allow_prefilter=True, llm_slot_used=slot_used,
+                    )
+                    if slot_used:
+                        llm_calls += 1
+                    if row is not None:
+                        existing.add(art.guid)
+                        new_articles.append(row)
+                    elif _is_fj_session_report_sync(art):
+                        log.debug(
+                            "FJ-SESSION REJECTED by _ingest_article: %r guid=%s",
+                            art.title[:80], art.guid,
+                        )
+                    elif use_llm and settings.has_llm:
+                        # Article was rejected (not new) but would have used LLM slot
+                        # Don't count this against the batch limit since it's not a new article
+                        pass
+                except Exception as exc:
+                    log.exception("Failed to ingest: %s", art.title[:80])
+                    stats.errors.append(f"ingest: {type(exc).__name__}: {exc}")
+                    # A flush failure (e.g. UNIQUE constraint on guid) leaves the
+                    # SQLAlchemy session in a "pending rollback" state. Without
+                    # this, EVERY subsequent article in the same tick dies with
+                    # PendingRollbackError and the whole batch is lost.
+                    try:
+                        session.rollback()
+                    except Exception:
+                        pass
+                    # Diagnose why a guid that is clearly in the DB still fails.
+                    if "UNIQUE constraint" in str(exc):
+                        with session_scope() as probe:
+                            from app.models.db_models import NewsArticle as _NA
+                            from sqlalchemy import select as _sel, func as _fn
+                            cnt = probe.scalar(
+                                _sel(_fn.count()).where(_NA.guid == art.guid))
+                            log.error(
+                                "GUID-COLLISION DIAG: guid=%s in_existing=%s "
+                                "db_count=%s source=%s",
+                                art.guid, art.guid in existing, cnt, art.source,
                             )
-                    except Exception as exc:
-                        log.exception("Failed to ingest: %s", art.title[:80])
-                        stats.errors.append(f"ingest: {type(exc).__name__}: {exc}")
-                        try:
-                            session.rollback()
-                        except Exception:
-                            pass
-                        if "UNIQUE constraint" in str(exc):
-                            with session_scope() as probe:
-                                from app.models.db_models import NewsArticle as _NA
-                                from sqlalchemy import select as _sel, func as _fn
-                                cnt = probe.scalar(
-                                    _sel(_fn.count()).where(_NA.guid == art.guid))
-                                log.error(
-                                    "GUID-COLLISION DIAG: guid=%s in_existing=%s "
-                                    "db_count=%s source=%s",
-                                    art.guid, art.guid in existing, cnt, art.source,
-                                )
-        finally:
-            _SUPPRESSED_TODAY_GUIDS.reset(sup_tok)
 
-        # Bounded overflow queue processing: upgrade queued fresh high-impact
-        # rows with the LLM. Budget is whatever slot capacity remains after the
-        # sync calls above (usually 0 during normal ticks; the background
-        # worker handles the rest between ticks).
-        if settings.has_llm and LLM_BATCH_LIMIT - llm_calls > 0:
-            with session_scope() as overflow_session:
+            _news_since_update += len(new_articles)
+            stats.articles_new = len(new_articles)
+
+            # 1b) LLM OVERFLOW QUEUE (expire stale + upgrade fresh high-impact first) --
+            if settings.has_llm:
                 await _process_llm_overflow_queue(
-                    overflow_session, stats,
-                    budget=max(0, LLM_BATCH_LIMIT - llm_calls),
+                    session, stats, budget=max(0, LLM_BATCH_LIMIT - llm_calls),
                 )
 
-        _news_since_update += len(new_articles)
-        stats.articles_new = len(new_articles)
+            # 1c) ONE-SHOT POLICY ----------------------------------------------
+            # Nothing to do here: the re-classification loop that used to run
+            # at this point (up to 5 previously-heuristic articles per tick) is
+            # retired. An article is classified exactly once, in the loop
+            # above, and that verdict also decides whether it is stored or
+            # deleted - so there is no second pass to make. The same rule is
+            # applied by the overnight catch-up pass in services/overnight.py.
 
-        # 4b) RETENTION + ALERTS + RECOMPUTE + HEALTH (off event loop) ---
-        done_ts, partial_metrics = await asyncio.to_thread(
-            _finalize_tick_sync, run_id, stats,
-        )
-        if partial_metrics:
-            partial_metrics["per_source"] = report.source_stats
-            _health_metrics = partial_metrics
+            # 1c) RETENTION -------------------------------------------------
+            # Runs BEFORE alerts and the sentiment recompute so both work
+            # against an already-trimmed database. Runs on every pass, not
+            # just once a day: the window is date-based, so a machine that
+            # was off overnight still self-corrects on its next tick.
+            stats.purged = purge_old_news(session)
 
-        _last_update = done_ts
+            # 1c) CLEAN UNROUTABLE IMPACTS ---------------------------------
+            # Legacy rows whose asset string is not a member of the Asset
+            # enum (e.g. "USOIL" after the OIL card was retired) can never be
+            # re-scored. Drop their impact rows now so the recompute below
+            # never has to see them, and so the DB does not accumulate them.
+            unroutable = _purge_unroutable_impacts(session)
+            log.info(
+                "Removed %d unroutable asset_impact rows",
+                unroutable,
+            )
+
+            # 2) ALERTS ----------------------------------------------------
+            from app.services.alerts import evaluate_and_emit
+            evaluate_and_emit(session, stats)
+
+            # 3) SENTIMENT + PREP/WRAP ------------------------------------
+            _recompute_sentiment(session, stats)
+
+            if run_row is not None:
+                run_row.articles_new = stats.new_today
+                run_row.articles_rejected = stats.rejected
+                run_row.llm_errors = stats.llm_new_failed + stats.llm_backlog_failed
+                run_row.status = "ok"
+                run_row.finished_at = T.now_utc()
+
+            # 4) HEALTH CACHE ------------------------------------------------
+            # Update the in-memory metrics that /api/health and /api/dashboard
+            # use to detect staleness without a DB query. Must stay inside the
+            # session so the queries below actually run.
+            global _health_metrics
+            try:
+                last_art = session.query(
+                    func.max(NewsArticle.published_at_utc)).scalar()
+                last_snap = session.query(
+                    func.max(SentimentSnapshot.computed_at)).scalar()
+                _health_metrics = {
+                    "last_article_utc": (
+                        last_art.isoformat() if last_art else None
+                    ),
+                    "last_snapshot_utc": (
+                        last_snap.isoformat() if last_snap else None
+                    ),
+                    "per_source": report.source_stats,
+                    "llm_fallback": compute_llm_fallback_metrics(session),
+                }
+            except Exception as exc:  # noqa: BLE001 - health cache must never break the tick
+                log.debug("health metrics cache update skipped: %s", exc)
+
+        _last_update = T.now_utc()
         _last_successful_tick = _last_update.isoformat()
         log.info(
             "Pipeline complete: fetched=%d new=%d rejected=%d dup=%d "
@@ -2323,7 +2210,7 @@ async def run_once() -> IngestStats:
         stats.errors.append(f"pipeline: {type(exc).__name__}: {exc}")
         try:
             with session_scope() as session:
-                row = session.get(PipelineRun, run_id) if run_id is not None else None
+                row = session.get(PipelineRun, run_id) if "run_id" in dir() else None
                 if row is not None:
                     row.status = "error"
                     row.finished_at = T.now_utc()
@@ -2334,62 +2221,3 @@ async def run_once() -> IngestStats:
     finally:
         _running = False
         _tick_started_at = None
-
-
-# ============================================================================
-# Background LLM worker - processes queued articles asynchronously
-# ============================================================================
-
-def ensure_llm_worker() -> None:
-    """Start the background LLM worker task if not already running."""
-    global _LLM_WORKER_QUEUE, _LLM_WORKER_TASK
-    if _LLM_WORKER_TASK is not None and not _LLM_WORKER_TASK.done():
-        return  # Worker already running on this loop
-    try:
-        loop = asyncio.get_running_loop()
-    except RuntimeError:
-        return  # No event loop yet - worker will start on first tick
-    _LLM_WORKER_QUEUE = asyncio.Queue()
-    _LLM_WORKER_TASK = loop.create_task(_llm_worker_loop())
-    log.debug("LLM background worker started")
-
-
-async def _llm_worker_loop() -> None:
-    """
-    Continuously processes the LLM overflow queue in the background.
-
-    The cycle saves heuristic results and queues articles; this worker calls
-    the LLM for each queued article and replaces the provisional verdict with
-    the model result. Runs independently of pipeline ticks so the cycle never
-    waits on the model.
-    """
-    from app.database import session_scope as _session_scope
-
-    while True:
-        try:
-            # Wait for a signal or timeout - poll every 5 seconds so the
-            # worker stays alive between ticks.
-            try:
-                await asyncio.wait_for(_LLM_WORKER_QUEUE.get(), timeout=5.0)
-            except asyncio.TimeoutError:
-                pass
-
-            # Process the overflow queue: expire stale items, upgrade fresh
-            # high-impact queued rows first. Budget = full batch limit since
-            # the worker runs between ticks.
-            with _session_scope() as session:
-                await _process_llm_overflow_queue(
-                    session, IngestStats(), budget=LLM_BATCH_LIMIT,
-                )
-        except asyncio.CancelledError:
-            break
-        except RuntimeError as exc:
-            # Event loop closed (e.g. asyncio.run() completed in a test) -
-            # worker cannot continue; exit cleanly.
-            if "closed" in str(exc).lower():
-                break
-            log.warning("LLM background worker error: %s", exc)
-            await asyncio.sleep(5.0)
-        except Exception as exc:  # noqa: BLE001 - worker must never die
-            log.warning("LLM background worker error: %s", exc)
-            await asyncio.sleep(5.0)

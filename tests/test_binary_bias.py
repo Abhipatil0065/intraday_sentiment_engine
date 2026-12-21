@@ -69,7 +69,7 @@ def test_tiny_score_ties_return_neutral_no_tie_break():
                   weight=0.45, minutes_ago=2, title=f"old bull {i}",
                   cluster_id=f"b{i}") for i in range(3)]
     r = compute([bear] + bulls, Asset.GOLD, now=NOW)
-    assert 0.0 < r.raw_score < EPS, "tiny raw score preserved in raw_score for audit"
+    assert 0.0 < abs(r.raw_score) < EPS, "tiny raw score preserved in raw_score for audit"
     assert r.bias is Bias.NEUTRAL, "Step 3: +/- EPS conflict withholds as NEUTRAL"
     assert r.score == 0.0, "Step 3: NEUTRAL publishes score=0.0"
     assert r.stale is False

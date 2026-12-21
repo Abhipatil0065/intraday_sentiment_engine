@@ -47,9 +47,9 @@ def test_provisional_event_tiers_and_half_lives_with_unchanged_source_tiers():
     assert TIER_HALF_LIVES == {"TIER_1": 3.0, "TIER_2": 1.5, "TIER_3": 0.5}
     assert se.QUALITY_MULT == {
         "TIER_1_OFFICIAL": 1.00,
-        "TIER_2_MAJOR": 0.97,
-        "TIER_3_CRYPTO": 0.94,
-        "TIER_4_OTHER": 0.90,
+        "TIER_2_MAJOR": 0.90,
+        "TIER_3_CRYPTO": 0.75,
+        "TIER_4_OTHER": 0.60,
     }
 
 

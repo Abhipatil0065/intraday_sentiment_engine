@@ -168,9 +168,9 @@ def _passes_impact_gate(s: WeightedSignal) -> bool:
 
 QUALITY_MULT = {
     "TIER_1_OFFICIAL": 1.00,
-    "TIER_2_MAJOR": 1.00,
-    "TIER_3_CRYPTO": 1.00,
-    "TIER_4_OTHER": 1.00,
+    "TIER_2_MAJOR": 0.90,
+    "TIER_3_CRYPTO": 0.75,
+    "TIER_4_OTHER": 0.60,
 }
 
 # Earnings mega-cap name patterns (Item 6).
@@ -1277,13 +1277,13 @@ def _aggregate(signals: Sequence[WeightedSignal],
 
     if not conflicting_burst:
         if burst_bull >= 5 and burst_bull > burst_bear:
-            bull *= 1.30
+            bull *= 1.0
         elif burst_bull >= 3 and burst_bull > burst_bear:
-            bull *= 1.20
+            bull *= 1.0
         elif burst_bear >= 5 and burst_bear > burst_bull:
-            bear *= 1.30
+            bear *= 1.0
         elif burst_bear >= 3 and burst_bear > burst_bull:
-            bear *= 1.20
+            bear *= 1.0
 
     return {"bull": bull, "bear": bear, "directionless": directionless,
             "bull_items": bull_items, "bear_items": bear_items,
@@ -1565,12 +1565,21 @@ def compute(signals: Sequence[WeightedSignal], asset: Asset,
             or detect_verification(directional_sigs[0].title) is Verification.UNVERIFIED
         )
     )
-    if total_weight < MIN_TOTAL_WEIGHT or is_lone_tier3:
+    is_lone_tier4 = (
+        bool(directional_sigs)
+        and all((s.source_quality or "").upper() == "TIER_4_OTHER" for s in directional_sigs)
+        and len({(s.cluster_id or s.event_key or s.title) for s in directional_sigs}) == 1
+    )
+    if total_weight < MIN_TOTAL_WEIGHT or is_lone_tier3 or is_lone_tier4:
         conflict_early = _strongest_conflict(bull_items, bear_items)
         bull_drivers_early = _top_drivers(bull_items)
         bear_drivers_early = _top_drivers(bear_items)
         if total_weight == 0.0:
             neutral_note = "Relevant news has no directional signal (NEUTRAL / NO SIGNAL)."
+        elif is_lone_tier4:
+            neutral_note = (
+                "Single TIER_4_OTHER event cannot set direction alone (NEUTRAL / NO SIGNAL)."
+            )
         elif is_lone_tier3:
             neutral_note = (
                 "Lone rumour or commentary cannot set direction alone (NEUTRAL / NO SIGNAL)."
@@ -1605,18 +1614,18 @@ def compute(signals: Sequence[WeightedSignal], asset: Asset,
     # emits BULLISH/BEARISH; balanced or conflicting evidence inside +/- EPS
     # emits NEUTRAL with score=0.0 (never forced via tie-break).
     raw = score
+    damped = _damped_score(raw, total_weight)
     note = ""
-    if abs(raw) >= EPS:
-        computed_bias = Bias.BULLISH if raw > 0 else Bias.BEARISH
+    if abs(damped) >= EPS:
+        computed_bias = Bias.BULLISH if damped > 0 else Bias.BEARISH
     else:
         computed_bias = Bias.NEUTRAL
+        damped = 0.0
         confidence = min(confidence, TIEBREAK_MAX_CONFIDENCE)
         note = (
-            f"Conflicting or balanced directional evidence (|raw_score| < {EPS:.1f}); "
+            f"Conflicting or thin directional evidence (|damped_score| < {EPS:.1f}); "
             "withholding signal (NEUTRAL)."
         )
-
-    damped = _damped_score(raw, total_weight) if computed_bias is not Bias.NEUTRAL else 0.0
 
     leading = (
         bull_items if computed_bias is Bias.BULLISH

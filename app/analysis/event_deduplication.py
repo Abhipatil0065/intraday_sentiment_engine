@@ -393,17 +393,6 @@ class EventDeduplicator:
         self._by_token.clear()
         self._by_release_series.clear()
 
-    def clone(self) -> EventDeduplicator:
-        """Return an independent shallow copy of the current index for planning."""
-        dup = EventDeduplicator.__new__(EventDeduplicator)
-        dup.threshold = self.threshold
-        dup.window = self.window
-        dup._events = list(self._events)
-        dup._event_meta = list(self._event_meta)
-        dup._by_token = {k: set(v) for k, v in self._by_token.items()}
-        dup._by_release_series = {k: set(v) for k, v in self._by_release_series.items()}
-        return dup
-
     def _index_entry(
         self,
         idx: int,

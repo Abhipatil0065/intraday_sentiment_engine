@@ -115,8 +115,10 @@ def test_hot_cpi_is_bearish_for_metals_and_crypto():
 
 def test_cool_cpi_is_bullish():
     event = _event(forecast=3.2, previous=2.9, actual=2.7)
-    for sig in signals_for_event(event):
-        assert sig.direction is Direction.BULLISH
+    signals = {s.asset: s for s in signals_for_event(event)}
+    for asset in (Asset.GOLD, Asset.SILVER, Asset.BITCOIN, Asset.EQUITY):
+        assert signals[asset].direction is Direction.BULLISH
+    assert signals[Asset.OIL].direction is Direction.NEUTRAL
 
 
 def test_inline_print_is_neutral():
@@ -139,19 +141,23 @@ def test_big_surprise_is_stronger_than_small():
 # --------------------------------------------------------------------------
 def test_expected_event_is_labelled_and_not_released():
     event = _event(forecast=5.5, previous=4.75, actual=None)
-    signals = signals_for_event(event)
+    signals = {s.asset: s for s in signals_for_event(event)}
     assert signals
-    for sig in signals:
+    for sig in signals.values():
         assert sig.mode == "EXPECTED"
         assert sig.event.is_released is False
-        assert "not an outcome" in sig.reason
+    for asset in (Asset.GOLD, Asset.SILVER, Asset.BITCOIN, Asset.EQUITY):
+        assert "not an outcome" in signals[asset].reason
+    assert signals[Asset.OIL].direction is Direction.NEUTRAL
 
 
 def test_expected_hike_is_bearish_via_consensus():
     event = _event(title="FOMC Interest Rate Decision",
                    forecast=5.5, previous=4.75, actual=None)
-    for sig in signals_for_event(event):
-        assert sig.direction is Direction.BEARISH
+    signals = {s.asset: s for s in signals_for_event(event)}
+    for asset in (Asset.GOLD, Asset.SILVER, Asset.BITCOIN, Asset.EQUITY):
+        assert signals[asset].direction is Direction.BEARISH
+    assert signals[Asset.OIL].direction is Direction.NEUTRAL
 
 
 def test_unchanged_consensus_is_neutral():

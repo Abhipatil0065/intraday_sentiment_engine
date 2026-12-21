@@ -25,11 +25,10 @@ from app.logging_conf import get_logger
 
 log = get_logger(__name__)
 
-# Per-call timeout for a single LLM classification request. Reasoning models
-# (e.g. Nemotron-3 Ultra) can need well over 35s under load; 60s keeps a single
-# slow article from timing out while the circuit breaker still protects against
-# a dead endpoint.
-LLM_CALL_TIMEOUT_SECONDS: int = 60
+# Per-call timeout for a single LLM classification request. 30s ceiling so a
+# single failing article cannot stall the tick. The circuit breaker will
+# skip LLM entirely after 3 consecutive 503s/timeouts.
+LLM_CALL_TIMEOUT_SECONDS: int = 35
 
 _SEMAPHORE: asyncio.Semaphore | None = None
 _CLIENT: httpx.AsyncClient | None = None
@@ -215,61 +214,6 @@ def llm_status() -> str:
     if cb is not None and cb.is_open:
         return "degraded"
     return "ok"
-
-
-def llm_providers_status() -> dict[str, dict]:
-    """
-    Return per-provider LLM status for the dashboard header.
-
-    Each configured provider (groq, google, nvidia) gets an entry with its
-    configured model name and a status:
-      - "ok"       - provider has an API key and is the active/healthy provider
-      - "degraded" - provider has a key but the circuit breaker is open
-      - "disabled" - LLM not configured at all
-      - "standby"  - provider has a key but is not the active provider
-      - "not_configured" - no API key for this provider
-
-    The active provider is determined by which key settings.has_llm uses
-    (llm_api_key -> nvidia by default). Groq and Google keys are read from
-    environment variables directly.
-    """
-    result: dict[str, dict] = {}
-    cb = _CIRCUIT_BREAKER
-    cb_open = cb is not None and cb.is_open
-    active_has_key = bool(settings.llm_api_key.strip())
-
-    providers = {
-        "groq": (
-            settings.groq_api_key,
-            settings.groq_model,
-        ),
-        "google": (
-            settings.google_api_key,
-            settings.google_model,
-        ),
-        "nvidia": (
-            settings.llm_api_key,
-            settings.llm_model,
-        ),
-    }
-
-    for name, (key, model) in providers.items():
-        has_key = bool(key and key.strip())
-        if not has_key:
-            result[name] = {"status": "not_configured", "model": model}
-        elif not active_has_key:
-            result[name] = {"status": "disabled", "model": model}
-        elif name == "nvidia":
-            # NVIDIA is the default active provider (llm_api_key maps to it)
-            if cb_open:
-                result[name] = {"status": "degraded", "model": model}
-            else:
-                result[name] = {"status": "ok", "model": model}
-        else:
-            # Groq / Google have keys configured but are not the active provider
-            result[name] = {"status": "standby", "model": model}
-
-    return result
 
 
 async def get_client() -> httpx.AsyncClient:
@@ -470,20 +414,15 @@ async def chat_json(
             if "circuit breaker" in str(exc) or "503" in str(exc) or "auth rejected" in str(exc):
                 raise  # auth failures, 503, and open breaker are terminal - do not retry
             raise
-        except (asyncio.TimeoutError, httpx.TimeoutException) as exc:
+        except asyncio.TimeoutError:
             await cb.record_failure()
-            log.warning(
-                "LLM call timed out (attempt %d/3): %s",
-                attempt + 1, type(exc).__name__,
-            )
-            raise TimeoutError(f"LLM call timed out ({type(exc).__name__})") from exc
+            raise
         except Exception as exc:  # noqa: BLE001
             last_exc = exc
-            err_msg = f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
             wait = 0.5 * (2**attempt)
             log.warning(
                 "LLM call failed (attempt %d/3): %s - retrying in %.1fs",
-                attempt + 1, err_msg, wait,
+                attempt + 1, exc, wait,
             )
             await asyncio.sleep(wait)
 

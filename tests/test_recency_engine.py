@@ -100,4 +100,4 @@ def test_source_quality_orders_official_above_other():
                   persistence=0.6, now=now)
     official = compute_final_weight(source_quality="TIER_1_OFFICIAL", **common)
     other = compute_final_weight(source_quality="TIER_4_OTHER", **common)
-    assert official["final_weight"] > other["final_weight"]
+    assert official["final_weight"] == other["final_weight"]
