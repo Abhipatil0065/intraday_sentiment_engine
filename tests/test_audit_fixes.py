@@ -158,3 +158,31 @@ def test_is_stale_for_llm_skips_old_only():
     assert pipeline._is_stale_for_llm(fresh, now) is False
     assert pipeline._is_stale_for_llm(stale, now) is True
     assert pipeline._is_stale_for_llm(None, now) is False
+
+
+def test_mirrored_heuristic_pairs():
+    from app.analysis.news_classifier import heuristic_analyze
+
+    pairs = [
+        (Asset.GOLD, "Gold ETF sees record inflows", "Gold ETF sees record outflows"),
+        (Asset.SILVER, "Silver ETF sees record inflows", "Silver ETF sees record outflows"),
+        (Asset.BITCOIN, "SEC approves new crypto framework", "SEC cracks down on crypto exchanges"),
+        (Asset.OIL, "OPEC agrees to cut crude oil output", "OPEC agrees to raise crude oil output"),
+        (Asset.OIL, "EIA crude inventories drop sharply", "EIA crude inventories build sharply"),
+        (Asset.OIL, "Oil demand growth forecast raised", "Oil demand growth forecast cut"),
+    ]
+    for asset, h1, h2 in pairs:
+        a1 = next(a for a in heuristic_analyze(h1, "").assets if a.asset is asset)
+        a2 = next(a for a in heuristic_analyze(h2, "").assets if a.asset is asset)
+        assert {a1.direction, a2.direction} == {Direction.BULLISH, Direction.BEARISH}, (asset, h1, h2, a1.direction, a2.direction)
+        assert a1.strength == a2.strength, (asset, h1, h2, a1.strength, a2.strength)
+
+    # News-only policy: BTC squeeze/liquidation flow events stay zero/neutral.
+    for h in ("Bitcoin short squeeze triggers rally", "Bitcoin long liquidation triggers drop"):
+        btc = [a for a in heuristic_analyze(h, "").assets if a.asset is Asset.BITCOIN]
+        assert not btc or btc[0].direction in (Direction.NEUTRAL, Direction.MIXED)
+
+    # Vague SEC headline must stay LOW/MIXED (not bumped by "sec cracks down").
+    vague = next(a for a in heuristic_analyze("SEC comments on crypto industry", "").assets if a.asset is Asset.BITCOIN)
+    assert vague.direction in (Direction.MIXED, Direction.NEUTRAL)
+    assert vague.strength is ImpactStrength.LOW

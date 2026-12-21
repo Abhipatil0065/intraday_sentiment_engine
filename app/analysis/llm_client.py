@@ -28,7 +28,7 @@ log = get_logger(__name__)
 # Per-call timeout for a single LLM classification request. 30s ceiling so a
 # single failing article cannot stall the tick. The circuit breaker will
 # skip LLM entirely after 3 consecutive 503s/timeouts.
-LLM_CALL_TIMEOUT_SECONDS: int = 35
+LLM_CALL_TIMEOUT_SECONDS: int = 30
 
 _SEMAPHORE: asyncio.Semaphore | None = None
 _CLIENT: httpx.AsyncClient | None = None
@@ -429,6 +429,11 @@ async def chat_json(
                     settings.llm_disable_thinking = False
                     continue
 
+            if resp.status_code == 400 and "degraded" in resp.text.lower():
+                log.warning("Primary LLM function is degraded (400); failing over immediately.")
+                last_exc = RuntimeError(f"primary LLM degraded: {resp.text[:200]}")
+                break
+
             if resp.status_code == 429 or resp.status_code >= 500:
                 raise httpx.HTTPStatusError(
                     f"retryable {resp.status_code}", request=resp.request, response=resp
@@ -479,8 +484,77 @@ async def chat_json(
             )
             await asyncio.sleep(wait)
 
+    # Automatic failover to Groq -> Google when primary provider fails.
+    for provider_name, fn in (("groq", _failover_groq), ("google", _failover_google)):
+        try:
+            result = await fn(system_prompt, user_prompt, max_tokens)
+            if result is not None:
+                log.info("LLM failover succeeded via %s", provider_name)
+                await cb.record_success()
+                return result
+        except Exception as exc:  # noqa: BLE001
+            log.warning("LLM failover via %s failed: %s", provider_name, exc)
+
     await cb.record_failure()
     raise RuntimeError(f"LLM call failed after 3 attempts: {last_exc}")
+
+
+async def _failover_groq(system_prompt: str, user_prompt: str, max_tokens: int | None) -> dict | None:
+    key = (getattr(settings, "groq_api_key", "") or "").strip()
+    if not key:
+        return None
+    base = settings.groq_base_url.rstrip("/")
+    payload: dict = {
+        "model": settings.groq_model,
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt},
+        ],
+        "temperature": 0.0,
+        "max_tokens": max_tokens or settings.llm_max_tokens,
+        "response_format": {"type": "json_object"},
+    }
+    async with httpx.AsyncClient(timeout=float(LLM_CALL_TIMEOUT_SECONDS)) as client:
+        resp = await client.post(
+            f"{base}/chat/completions",
+            headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+            json=payload,
+        )
+        if resp.status_code == 429:
+            retry_after = resp.headers.get("retry-after") or resp.headers.get("Retry-After")
+            log.warning("Groq rate limited (429, retry-after=%s); failing over to Google.", retry_after)
+            return None
+        resp.raise_for_status()
+        content = ((resp.json().get("choices") or [{}])[0].get("message", {}) or {}).get("content") or ""
+        return extract_json(content) if content.strip() else None
+
+
+async def _failover_google(system_prompt: str, user_prompt: str, max_tokens: int | None) -> dict | None:
+    key = (getattr(settings, "google_api_key", "") or "").strip()
+    if not key:
+        return None
+    base = settings.google_base_url.rstrip("/")
+    url = f"{base}/models/{settings.google_model}:generateContent"
+    payload = {
+        "systemInstruction": {"parts": [{"text": system_prompt}]},
+        "contents": [{"parts": [{"text": user_prompt}]}],
+        "generationConfig": {
+            "responseMimeType": "application/json",
+            "maxOutputTokens": max_tokens or settings.llm_max_tokens,
+            "temperature": 0.0,
+        },
+    }
+    async with httpx.AsyncClient(timeout=float(LLM_CALL_TIMEOUT_SECONDS)) as client:
+        resp = await client.post(url, params={"key": key}, json=payload)
+        if resp.status_code == 429:
+            retry_after = resp.headers.get("retry-after") or resp.headers.get("Retry-After")
+            log.warning("Google rate limited (429, retry-after=%s).", retry_after)
+            return None
+        resp.raise_for_status()
+        cands = resp.json().get("candidates") or []
+        parts = ((cands[0].get("content") or {}).get("parts") or []) if cands else []
+        text = parts[0].get("text") or "" if parts else ""
+        return extract_json(text) if text.strip() else None
 
 
 async def health_check() -> dict:

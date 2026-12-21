@@ -105,7 +105,7 @@ VERY_HIGH_TRIGGERS = [
     "fomc", "federal reserve announces", "emergency meeting", "interest rate decision",
     "cpi", "consumer price index", "pce", "nonfarm payroll", "jobs report",
     "recession", "default", "war", "invasion", "rate cut", "rate hike",
-    "bitcoin etf approval", "sec approves", "intervention", "crisis",
+    "bitcoin etf approval", "sec approves", "sec cracks down", "intervention", "crisis",
     # Explicit policy-path repricing is a genuine intraday market mover.
     "higher for longer", "fewer rate cuts", "more rate cuts", "cut rates",
     "raise rates", "hawkish", "dovish",

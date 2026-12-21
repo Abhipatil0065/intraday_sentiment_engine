@@ -337,12 +337,30 @@ def _apply_crude_inventory_rules(result: ArticleAnalysis, text: str) -> None:
     if not is_rel:
         return
 
+    unnumbered_dir = False
+    if crude_dir is Direction.NEUTRAL and printed is None:
+        import re as _re
+        _low = (text or "").lower()
+        _is_inline = bool(_re.search(r"\b(?:in line|as expected|unchanged|matches forecast|meets forecast)\b", _low))
+        _has_draw = bool(_re.search(r"\b(?:draw|drawdown|drop|drops|dropped|fell|fall|falls|decline|declines|declined)\b", _low))
+        _has_build = bool(_re.search(r"\b(?:build|builds|built|rise|rises|rose|increase|increases|increased|surge|surges|surged)\b", _low))
+        if not _is_inline and _has_draw and not _has_build:
+            crude_dir = Direction.BULLISH
+            crude_reason = "Unnumbered crude inventory draw/drop -> BULLISH for Oil (USOIL)."
+            unnumbered_dir = True
+        elif _has_build and not _has_draw:
+            crude_dir = Direction.BEARISH
+            crude_reason = "Unnumbered crude inventory build/rise -> BEARISH for Oil (USOIL)."
+            unnumbered_dir = True
+
     result.report_kind = ReportKind.ACTUAL
     if result.importance in (EconomicImportance.LOW, EconomicImportance.MEDIUM):
         result.importance = EconomicImportance.HIGH
 
     is_api = is_api_crude_inventory(text)
-    if crude_dir in (Direction.BULLISH, Direction.BEARISH):
+    if unnumbered_dir:
+        target_strength = ImpactStrength.MEDIUM
+    elif crude_dir in (Direction.BULLISH, Direction.BEARISH):
         large_surprise = bool(
             printed is not None
             and printed.forecast is not None

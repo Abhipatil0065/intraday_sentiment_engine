@@ -681,6 +681,19 @@ def compute_llm_fallback_metrics(session) -> dict:
     return {"total": total, "fallback": fallback, "queued": queued, "pct": pct}
 
 
+def ensure_llm_worker() -> None:
+    """Background LLM worker entry point.
+
+    The LLM overflow queue is already processed inline inside
+    :func:`run_once` (the "LLM OVERFLOW QUEUE" step, which expires stale
+    queued items and upgrades fresh high-impact rows first), so there is no
+    separate worker thread to start here. This entry point is kept so the
+    FastAPI lifespan in ``app.main`` can reference it without crashing on
+    startup.
+    """
+    log.debug("LLM worker: overflow queue processed inline in run_once; no separate worker thread.")
+
+
 _QUEUE_IMPORTANCE_RANK = {
     "VERY_HIGH": 0,
     "HIGH": 1,

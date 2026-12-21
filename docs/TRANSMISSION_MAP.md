@@ -1,6 +1,6 @@
 # Transmission map reference
 
-_Generated 2026-12-21 07:07 UTC by `tools/generate_transmission_docs.py`. Do not edit by hand._
+_Generated 2026-12-21 08:32 UTC by `tools/generate_transmission_docs.py`. Do not edit by hand._
 
 ## How to read this
 
@@ -39,8 +39,8 @@ An **absent** asset key is NOT the same as `[0, x]`: absent coerces to `NEUTRAL 
 | 20 | `CRYPTO_HACK` | any of: `exchange hacked`, `exchange hack`, `crypto hack`, `hacked`, `exploit`, `exploited`<br>…+36 more<br>**and** one of: `crypto`, `bitcoin`, `btc`, `exchange`, `defi`, `wallet`…+4 more | ○ no side `0.05` | ○ no side `0.05` | ▼ bearish `1` | ○ no side `0.05` |
 | 21 | `CRYPTO_ADOPTION` | any of: `retail demand`, `institutional demand`, `institutional adoption`, `corporate adoption`, `sovereign adoption`, `spot demand`<br>…+1 more<br>**and** one of: `bitcoin`, `btc`, `crypto`, `ethereum`, `eth`, `digital asset` | ○ no side `0` | ○ no side `0` | ▲ bullish `0.85` | ○ no side `0` |
 | 22 | `BTC_ETF_FLOW` | any of: `bitcoin etf`, `spot etf`, `ibit`, `fbtc`, `btco`, `bitcoin fund`<br>…+2 more<br>**and** one of: `bitcoin`, `btc`, `crypto` | ○ no side `0.05` | ○ no side `0.1` | ▲ bullish `1.1` | ○ no side `0.15` |
-| 23 | `GOLD_ETF_FLOW_IN` | any of: `gold etf inflow`, `gold etf inflows`, `gld inflow`, `gld inflows`, `gold fund inflow`, `gold fund inflows`<br>…+2 more<br>**and** one of: `gold`, `xau`, `gld` | ▲ bullish `1.1` | ▲ bullish `0.3` | ○ no side `0.05` | ○ no side `0.1` |
-| 24 | `GOLD_ETF_FLOW_OUT` | any of: `gold etf outflow`, `gold etf outflows`, `gld outflow`, `gld outflows`, `gold fund outflow`, `gold fund outflows`<br>…+4 more<br>**and** one of: `gold`, `xau`, `gld` | ▼ bearish `1.1` | ▼ bearish `0.3` | ○ no side `0.05` | ○ no side `0.1` |
+| 23 | `GOLD_ETF_FLOW_IN` | any of: `gold etf inflow`, `gold etf inflows`, `gld inflow`, `gld inflows`, `gold fund inflow`, `gold fund inflows`<br>…+4 more<br>**and** one of: `gold`, `xau`, `gld`, `silver`, `xag`, `slv` | ▲ bullish `1.1` | ▲ bullish `0.3` | ○ no side `0.05` | ○ no side `0.1` |
+| 24 | `GOLD_ETF_FLOW_OUT` | any of: `gold etf outflow`, `gold etf outflows`, `gld outflow`, `gld outflows`, `gold fund outflow`, `gold fund outflows`<br>…+6 more<br>**and** one of: `gold`, `xau`, `gld`, `silver`, `xag`, `slv` | ▼ bearish `1.1` | ▼ bearish `0.3` | ○ no side `0.05` | ○ no side `0.1` |
 | 25 | `CENTRAL_BANK_GOLD_BUYING` | any of: `central bank buying`, `central bank buys`, `central bank purchase`, `reserve accumulation`, `gold reserves rise`, `official sector buying`<br>…+2 more<br>**and** one of: `gold`, `xau`, `reserves`, `central bank` | ▲ bullish `1.2` | ▲ bullish `0.6` | ○ no side `0.05` | ○ no side `0.05` |
 | 26 | `CENTRAL_BANK_GOLD_SELLING` | any of: `central bank selling`, `central bank sells`, `central bank sale`, `reserve reduction`, `gold reserves fall`, `official sector selling`<br>…+2 more<br>**and** one of: `gold`, `xau`, `reserves`, `central bank` | ▼ bearish `1.2` | ▼ bearish `0.6` | ○ no side `0.05` | ○ no side `0.05` |
 | 27 | `RISK_ON` | any of: `risk-on`, `risk on`, `risk appetite improves`, `risk appetite returns`, `risk appetite rebuilds`, `investors embrace risk`<br>…+2 more | ▼ bearish `0.45` | ○ no side `0.55` | ▲ bullish `1` | ▲ bullish `0.9` |
@@ -50,8 +50,8 @@ An **absent** asset key is NOT the same as `[0, x]`: absent coerces to `NEUTRAL 
 | 31 | `INDUSTRIAL_DEMAND` | any of: `pmi`, `manufacturing`, `factory output`, `industrial production`, `solar`, `electronics`<br>…+1 more | ○ no side `0.25` | ▲ bullish `1` | ○ no side `0.2` | ○ no side `0.05` |
 | 32 | `SILVER_INDUSTRIAL_DEMAND` | any of: `solar`, `photovoltaic`, `pv `, `solar panel`, `solar cell`, `solar farm`<br>…+47 more | ○ no side `0.1` | ▲ bullish `1` | ○ no side `0.05` | ○ no side `0.05` |
 | 33 | `COMMODITY_SUPPLY` | any of: `mine`, `mining`, `mine strike`, `mine strikes`, `miners strike`, `miners strikes`<br>…+5 more | ▲ bullish `0.6` | ▲ bullish `0.75` | ○ no side `0.1` | ○ no side `0.05` |
-| 34 | `OIL_SUPPLY_TIGHTNESS` | any of: `opec cuts`, `opec+ cuts`, `cuts output`, `output cut`, `production cut`, `supply cut`<br>…+56 more | ○ no side `0.2` | ○ no side `0.15` | ○ no side `0.1` | ▼ bearish `0.3` |
-| 35 | `OIL_SUPPLY_GLUT` | any of: `opec raises output`, `opec increases output`, `opec boost`, `opec+ raises`, `output increase`, `supply surge`<br>…+62 more | ○ no side `0.1` | ○ no side `0.1` | ○ no side `0.05` | ○ no side `0` |
+| 34 | `OIL_SUPPLY_TIGHTNESS` | any of: `opec cuts`, `opec+ cuts`, `cuts output`, `output cut`, `production cut`, `supply cut`<br>…+63 more | ○ no side `0.2` | ○ no side `0.15` | ○ no side `0.1` | ▼ bearish `0.3` |
+| 35 | `OIL_SUPPLY_GLUT` | any of: `opec raises output`, `opec increases output`, `opec boost`, `opec+ raises`, `output increase`, `supply surge`<br>…+67 more | ○ no side `0.1` | ○ no side `0.1` | ○ no side `0.05` | ○ no side `0` |
 | 36 | `EARNINGS_BEAT` | any of: `earnings beat`, `beats earnings`, `beat earnings`, `profit beats`, `revenue beat`, `sales beat`<br>…+25 more<br>**and** one of: `earnings`, `profit`, `revenue`, `eps`, `quarter`, `guidance`…+1 more | ○ no side `0.05` | ○ no side `0.05` | ○ no side `0.1` | ▲ bullish `1` |
 | 37 | `EARNINGS_MISS` | any of: `earnings miss`, `misses earnings`, `miss earnings`, `profit miss`, `revenue miss`, `sales miss`<br>…+28 more<br>**and** one of: `earnings`, `profit`, `revenue`, `eps`, `quarter`, `guidance`…+1 more | ○ no side `0.05` | ○ no side `0.05` | ○ no side `0.1` | ▼ bearish `1` |
 | 38 | `GUIDANCE_RAISED` | any of: `raises guidance`, `lifts guidance`, `raises full-year guidance`, `raises annual guidance`, `raises revenue guidance`, `raises full-year revenue guidance`<br>…+13 more | ○ no side `0.05` | ○ no side `0.05` | ○ no side `0.1` | ▲ bullish `0.95` |
@@ -60,7 +60,7 @@ An **absent** asset key is NOT the same as `[0, x]`: absent coerces to `NEUTRAL 
 | 41 | `SECTOR_ROTATION` | any of: `sector rotation`, `rotation into`, `rotation out of`, `sector shift`, `risk rotation`, `rotation trade` | ○ no side `0.05` | ○ no side `0.05` | ○ no side `0.05` | ○ no side `0.3` |
 | 42 | `RATE_REPRICING` | any of: `markets price`, `markets are pricing`, `priced in a cut`, `priced in a hike`, `odds of a hike`, `odds of a cut`<br>…+7 more | ▼ bearish `0.9` | ▼ bearish `0.85` | ▼ bearish `0.8` | ▼ bearish `0.8` |
 | 43 | `CORP_EARNINGS_SEASON` | any of: `earnings season`, `reporting season`, `corporate earnings`, `c-suite guidance`, `management guidance` | ○ no side `0.05` | ○ no side `0.05` | ○ no side `0.05` | ○ no side `0.25` |
-| 44 | `REGULATION_CLAMP` | any of: `ban`, `bans`, `ban on`, `banned`, `enforce`, `enforcement`<br>…+26 more | ○ no side `0.05` | ○ no side `0.05` | ▼ bearish `1.05` | ○ no side `0.05` |
+| 44 | `REGULATION_CLAMP` | any of: `ban`, `bans`, `ban on`, `banned`, `enforce`, `enforcement`<br>…+28 more | ○ no side `0.05` | ○ no side `0.05` | ▼ bearish `1` | ○ no side `0.05` |
 | 45 | `REGULATION_CLARITY` | any of: `approved`, `approval`, `approves`, `framework`, `frameworks`, `legal clarity`<br>…+24 more<br>**and** one of: `bitcoin`, `btc`, `crypto`, `etf`, `sec`, `cftc`…+6 more | ○ no side `0.05` | ○ no side `0.05` | ▲ bullish `1` | ○ no side `0.05` |
 | 46 | `CRYPTO_REGULATION` | any of: `crypto regulation`, `regulates crypto`, `crypto bill`, `stablecoin bill`, `stablecoin legislation`, `custody rule`<br>…+7 more<br>**and** one of: `crypto`, `bitcoin`, `btc`, `token`, `stablecoin`, `digital asset` | ○ no side `0.05` | ○ no side `0.05` | ▼ bearish `0.8` | ○ no side `0.05` |
 | 47 | `LIQUIDITY_EASING` | any of: `quantitative easing`, `quantitative easing programme`, `quantitative easing program`, `qe`, `asset purchase`, `asset purchases`<br>…+26 more | ○ no side `0.3` | ○ no side `0.25` | ▲ bullish `0.95` | ▲ bullish `0.85` |

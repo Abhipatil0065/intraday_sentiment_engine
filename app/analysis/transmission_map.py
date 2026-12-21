@@ -662,8 +662,8 @@ EVENT_SIGNALS: tuple[tuple[EventType, tuple[str, ...], tuple[str, ...]], ...] = 
     # gold-ETF headline fired TWO event types and was summed twice through
     # resolve(). GOLD_ETF_FLOW_IN/OUT carry the sign themselves, so the
     # unsigned GOLD_ETF_FLOW is now never detected.
-(EventType.GOLD_ETF_FLOW_IN, ("gold etf inflow", "gold etf inflows", "gld inflow", "gld inflows", "gold fund inflow", "gold fund inflows", "etf inflow", "etf inflows"), ("gold", "xau", "gld")),
-    (EventType.GOLD_ETF_FLOW_OUT, ("gold etf outflow", "gold etf outflows", "gld outflow", "gld outflows", "gold fund outflow", "gold fund outflows", "gold etf redemption", "gold etf redemptions", "etf outflow", "etf outflows"), ("gold", "xau", "gld")),
+(EventType.GOLD_ETF_FLOW_IN, ("gold etf inflow", "gold etf inflows", "gld inflow", "gld inflows", "gold fund inflow", "gold fund inflows", "etf inflow", "etf inflows", "record inflows", "sees record inflows"), ("gold", "xau", "gld", "silver", "xag", "slv")),
+    (EventType.GOLD_ETF_FLOW_OUT, ("gold etf outflow", "gold etf outflows", "gld outflow", "gld outflows", "gold fund outflow", "gold fund outflows", "gold etf redemption", "gold etf redemptions", "etf outflow", "etf outflows", "record outflows", "sees record outflows"), ("gold", "xau", "gld", "silver", "xag", "slv")),
     (EventType.CENTRAL_BANK_GOLD_BUYING, ("central bank buying", "central bank buys", "central bank purchase", "reserve accumulation", "gold reserves rise", "official sector buying", "cb buying", "central bank gold buying"), ("gold", "xau", "reserves", "central bank")),
     (EventType.CENTRAL_BANK_GOLD_SELLING, ("central bank selling", "central bank sells", "central bank sale", "reserve reduction", "gold reserves fall", "official sector selling", "cb selling", "central bank gold selling"), ("gold", "xau", "reserves", "central bank")),
     # Risk sentiment. NOTE (VAL-4 fix): the bare subject "risk appetite" and
@@ -762,7 +762,10 @@ EVENT_SIGNALS: tuple[tuple[EventType, tuple[str, ...], tuple[str, ...]], ...] = 
       "crude supply dips", "oil supply dips", "tempers forecast of",
       "eases glut", "glut fades", "smaller glut",
       "iranian crude", "iranian oil", "russian crude", "russian oil",
-      "oil sanctions", "crude sanctions"), ()),
+      "oil sanctions", "crude sanctions",
+      "cut crude oil output", "cut oil output", "cut output",
+      "inventories drop", "inventories fell",
+      "demand growth forecast raised", "oil demand growth raised"), ()),
     (EventType.OIL_SUPPLY_GLUT,
      ("opec raises output", "opec increases output", "opec boost",
       "opec+ raises", "output increase", "supply surge", "supply glut",
@@ -784,7 +787,9 @@ EVENT_SIGNALS: tuple[tuple[EventType, tuple[str, ...], tuple[str, ...]], ...] = 
       "boost crude output", "boost oil production", "adds barrels",
       "build in oil", "build in crude", "build in stocks", "build in inventories",
       "raises oil production", "raises crude output", "production target",
-      "output target", "gluts", "ramping output"), ()),
+      "output target", "gluts", "ramping output",
+      "raise crude oil output", "raise oil output", "inventories build",
+      "demand growth forecast cut", "oil demand growth cut"), ()),
     # ---- Item 2: S&P 500's OWN mechanisms. Ordered BEFORE RISK_ON/RISK_OFF so
     # an earnings headline is not swallowed by the generic risk-sentiment read.
     # EARNINGS_BEAT / EARNINGS_MISS carry no qualifier: "revenue beats estimates"
@@ -889,7 +894,7 @@ EVENT_SIGNALS: tuple[tuple[EventType, tuple[str, ...], tuple[str, ...]], ...] = 
     # ("ban", "lawsuit", "crackdown") are more specific than the clarity ones.
     (EventType.REGULATION_CLAMP, ("ban", "bans", "ban on", "banned", "enforce",
                                    "enforcement", "litigation", "lawsuit", "sued",
-                                   "suing", "sues", "crackdown", "crack down",
+                                   "suing", "sues", "crackdown", "crack down", "cracks down", "cracked down",
                                    "raid", "indictment", "indicted", "criminal",
                                    "prosecute", "prosecution", "subpoena",
                                    "seizure", "seized", "block", "blockade",
@@ -1386,7 +1391,7 @@ def _detect_event_types_cached(text: str, category: NewsCategory) -> tuple:
         if not found:
             found = [EventType.GENERAL_MACRO]
     elif is_crude_inventory_headline(text or ""):
-        is_rel, crude_dir, _, _, _ = resolve_crude_inventory(text or "")
+        is_rel, crude_dir, _, _, printed = resolve_crude_inventory(text or "")
         if is_rel:
             found = [
                 e for e in found
@@ -1396,6 +1401,17 @@ def _detect_event_types_cached(text: str, category: NewsCategory) -> tuple:
                 found.insert(0, EventType.OIL_SUPPLY_TIGHTNESS)
             elif crude_dir is Direction.BEARISH:
                 found.insert(0, EventType.OIL_SUPPLY_GLUT)
+            elif crude_dir is Direction.NEUTRAL and printed is None:
+                # Unnumbered EIA/API crude headline: clear draw/drop -> tightness, build/rise -> glut.
+                _inv_low = (text or "").lower()
+                _has_draw = bool(re.search(r"\b(?:draw|drawdown|drop|drops|dropped|fell|fall|falls|decline|declines|declined)\b", _inv_low))
+                _has_build = bool(re.search(r"\b(?:build|builds|built|rise|rises|rose|increase|increases|increased|surge|surges|surged)\b", _inv_low))
+                if _has_draw and not _has_build:
+                    found.insert(0, EventType.OIL_SUPPLY_TIGHTNESS)
+                elif _has_build and not _has_draw:
+                    found.insert(0, EventType.OIL_SUPPLY_GLUT)
+                elif not found:
+                    found = [EventType.GENERAL_MACRO]
             elif not found:
                 found = [EventType.GENERAL_MACRO]
     return tuple(found)
