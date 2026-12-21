@@ -1,0 +1,1 @@
+- 2026-12-21: added docs/dev-notes.md as the project's first dev-note entry; verified git auth, branch, email, and date pre-checks before committing only this new file
