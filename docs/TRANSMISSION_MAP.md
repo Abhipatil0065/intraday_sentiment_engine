@@ -1,6 +1,6 @@
 # Transmission map reference
 
-_Generated 2026-12-21 06:38 UTC by `tools/generate_transmission_docs.py`. Do not edit by hand._
+_Generated 2026-12-21 07:07 UTC by `tools/generate_transmission_docs.py`. Do not edit by hand._
 
 ## How to read this
 

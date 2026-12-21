@@ -146,3 +146,15 @@ def test_event_profile_includes_oil_and_equity():
         assert Asset.EQUITY in profile.relevance
         assert Asset.OIL in profile.hot_bias
         assert Asset.EQUITY in profile.hot_bias
+
+
+def test_is_stale_for_llm_skips_old_only():
+    from datetime import timedelta
+    from app.services import pipeline
+
+    now = datetime(2026, 10, 14, 12, 0, tzinfo=timezone.utc)
+    fresh = now - timedelta(minutes=30)
+    stale = now - timedelta(minutes=180)
+    assert pipeline._is_stale_for_llm(fresh, now) is False
+    assert pipeline._is_stale_for_llm(stale, now) is True
+    assert pipeline._is_stale_for_llm(None, now) is False

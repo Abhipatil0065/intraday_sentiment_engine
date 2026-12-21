@@ -99,6 +99,7 @@ _calendar_events: list = []
 CALENDAR_NEWS_DUP_FACTOR = 0.35
 # Session-aware global equity card from the most recent recompute (NOW-only).
 _last_equity_card: dict | None = None
+_last_equity_region_cards: dict[str, dict] | None = None
 # The weighted signals that produced it, kept so the API can re-score the
 # equity card the instant a session opens without waiting for the next tick.
 # A session boundary must not cost a full poll interval (180s) of a stale
@@ -153,6 +154,23 @@ def _make_aware(dt: datetime | None) -> datetime | None:
     if dt.tzinfo is None:
         return dt.replace(tzinfo=timezone.utc)
     return dt
+
+
+def _safe_int_setting(name: str, default: int) -> int:
+    val = getattr(settings, name, default)
+    if isinstance(val, bool) or not isinstance(val, (int, float)):
+        return default
+    return int(val)
+
+
+def _fresh_cutoff_seconds() -> float:
+    return max(60.0, float(_safe_int_setting("llm_queue_expiry_minutes", 120)) * 60.0)
+
+
+def _is_stale_for_llm(published: datetime | None, now_utc: datetime) -> bool:
+    if published is None:
+        return False
+    return (now_utc - _make_aware(published)).total_seconds() > _fresh_cutoff_seconds()
 
 
 def _priority_sort_articles(articles: list) -> list:
@@ -1481,7 +1499,7 @@ def _recompute_sentiment(session, stats: IngestStats, *,
         if is_correction_or_retraction(r.title) and r.published_at_utc is not None
     ]
     signals = supersede_corrected_signals(signals, extra_retractions=extra_retractions)
-    signals = cluster_signals(signals, window_hours=0.5)
+    signals = cluster_signals(signals, window_hours=0.5, run_supersede=False)
 
     # TASK 1: persist the weight the aggregation actually summed. Writing this
     # before cluster_signals() would publish the pre-cluster weight, so the
@@ -1747,6 +1765,13 @@ def current_equity_signals() -> list:
 def current_equity_card() -> dict | None:
     """Read-only view of the most recent equity card (a copied dict)."""
     return dict(_last_equity_card) if _last_equity_card else None
+
+
+def current_equity_region_cards() -> dict[str, dict] | None:
+    """Cached regional equity payloads (US/EUROPE/ASIA) from last recompute."""
+    if not _last_equity_region_cards:
+        return None
+    return {k: dict(v) for k, v in _last_equity_region_cards.items()}
 
 
 def _is_article_today_query(published: datetime | None) -> bool:
@@ -2074,7 +2099,9 @@ async def run_once() -> IngestStats:
                 # reached, remaining new articles get deterministic heuristics
                 # so a degraded endpoint cannot turn one tick into a 10-minute
                 # slog. Heuristics are always available and correct.
-                use_llm = settings.has_llm and llm_calls < LLM_BATCH_LIMIT
+                pub_dt, _ = parse_timestamp(getattr(art, "published_raw", None))
+                is_stale = _is_stale_for_llm(pub_dt, T.now_utc())
+                use_llm = settings.has_llm and llm_calls < LLM_BATCH_LIMIT and not is_stale
                 slot_used: list[bool] = []
                 try:
                     row = await _ingest_article(
