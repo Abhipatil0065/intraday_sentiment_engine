@@ -595,7 +595,14 @@ def heuristic_analyze(title: str, body: str = "",
         e is not EventType.GENERAL_MACRO
         for e in detect_event_types(text, result.category)
     )
-    if not tq.is_pure_price_derived(text, has_news_event=_has_news_event):
+    # Heuristic noise filter: ETF NAV notices, non-USD FX pairs, currency strength charts.
+    import re as _re
+    _no_asset_noise = bool(
+        _re.search(r"\b(?:net asset value|nav notice|etf nav|daily nav)\b", lowered)
+        or _re.search(r"\b(?:currency strength|fx strength)\b", lowered)
+        or _re.search(r"\b(?:eur|gbp|jpy|chf|aud|nzd|cad|sek|nok|sgd|hkd|cny|inr|mxn|brl|zar|try)/(?:eur|gbp|jpy|chf|aud|nzd|cad|sek|nok|sgd|hkd|cny|inr|mxn|brl|zar|try)\b", lowered)
+    )
+    if not _no_asset_noise and not tq.is_pure_price_derived(text, has_news_event=_has_news_event):
         char = detect_metal_character(lowered)
         speaker_tier = detect_speaker_tier(lowered)
         for asset in relevant_assets(result.category, text):
@@ -626,6 +633,86 @@ def heuristic_analyze(title: str, body: str = "",
     _apply_geopolitical_guards(result, text)
     _apply_equity_rules(result, text)
     _apply_negation_and_denial_guards(result, text)
+
+    # Opinion / outlook / "why is" / price-analysis cap: max LOW, no direction.
+    _title_low = (title or "").lower()
+    if result.report_kind is not ReportKind.ACTUAL and _re.search(
+        r"\b(?:price analysis|market analysis|technical analysis|why is|outlook|opinion|commentary)\b",
+        _title_low,
+    ):
+        for impact in result.assets:
+            impact.strength = ImpactStrength.LOW
+            if impact.direction in (Direction.BULLISH, Direction.BEARISH):
+                impact.direction = Direction.MIXED
+                impact.transmission = _transmission_for(impact.asset, Direction.MIXED)
+        if result.importance is EconomicImportance.VERY_HIGH:
+            result.importance = EconomicImportance.MEDIUM
+
+    # VERY_HIGH only for actual events, not commentary/speeches.
+    if result.importance is EconomicImportance.VERY_HIGH and result.report_kind is not ReportKind.ACTUAL:
+        if _re.search(r"\b(?:says|said|could|may|might|preview|forecast)\b", _title_low):
+            result.importance = EconomicImportance.HIGH
+            for impact in result.assets:
+                if impact.strength is ImpactStrength.VERY_HIGH:
+                    impact.strength = ImpactStrength.HIGH
+
+    # Strict final allowlist gate (heuristic only; LLM path untouched).
+    _ASSET_DIRECT = {
+        Asset.GOLD: r"\b(?:gold|xau|bullion|gld)\b",
+        Asset.SILVER: r"\b(?:silver|xag|slv)\b",
+        Asset.BITCOIN: r"\b(?:bitcoin|btc|xbt|crypto|ethereum|eth|sec\b.*\bcrypto)\b",
+        Asset.OIL: r"\b(?:oil|crude|wti|brent|opec|eia|api crude|petroleum|barrel)\b",
+        Asset.EQUITY: r"\b(?:s&p|spx|nasdaq|ndx|dow|wall street|us stocks|equities|stock market|russell)\b",
+    }
+    _NON_US_FX_CB = bool(_re.search(
+        r"\b(?:canadian dollar|loonie|boc|bank of canada|new zealand dollar|nzd|rbnz|"
+        r"australian dollar|rba|indonesian rupiah|indian rupee|turkish lira|boj|bank of japan|"
+        r"ecb|boe|snb|pboc)\b",
+        _title_low,
+    ))
+    _US_MACRO = bool(_re.search(
+        r"\b(?:fed|fomc|powell|cpi|pce|ppi|nfp|payrolls?|jobless|unemployment|gdp|"
+        r"inflation|real yields?|treasury yields?|bond yields?|us dollar|dollar index|dxy|"
+        r"dollar|china.*demand|tariff|sanctions|middle east|war|missile|strike|hormuz)\b",
+        _title_low,
+    ))
+    _OPPOSING_CUES = (
+        bool(_re.search(r"\b(?:dollar.*(?:eases?|softens?|falls?|drops?|weakens?|slides?)|weaker dollar|softer usd|dovish)\b", _title_low))
+        and bool(_re.search(r"\b(?:hawkish|rate hike|hike bets|higher rates|tightening)\b", _title_low))
+    ) or (
+        bool(_re.search(r"\b(?:oversupply|glut)\b", _title_low))
+        and bool(_re.search(r"\b(?:clash|mideast|middle east|risks?|war|disruption)\b", _title_low))
+    )
+    _NO_STOCK_NOISE = bool(_re.search(r"\b(?:stock falls|drug|fda rejects|acromegaly|water spills|copper mine)\b", _title_low))
+
+    _IS_US_RELEASE = (
+        result.report_kind is ReportKind.ACTUAL
+        and bool(_re.search(r"\b(?:nonfarm|non-farm|nfp|payrolls?|unemployment|jobless|cpi|pce|ppi|gdp)\b", lowered))
+        and not _NON_US_FX_CB
+    )
+
+    for impact in result.assets:
+        if impact.direction not in (Direction.BULLISH, Direction.BEARISH):
+            continue
+        if _IS_US_RELEASE:
+            continue
+        named = bool(_re.search(_ASSET_DIRECT[impact.asset], _title_low))
+        if _NO_STOCK_NOISE and not named:
+            impact.direction = Direction.NEUTRAL
+            impact.strength = ImpactStrength.LOW
+            continue
+        if _NON_US_FX_CB and not named:
+            impact.direction = Direction.NEUTRAL
+            impact.strength = ImpactStrength.LOW
+            continue
+        if _OPPOSING_CUES:
+            impact.direction = Direction.MIXED
+            impact.transmission = _transmission_for(impact.asset, Direction.MIXED)
+            continue
+        if not named and not _US_MACRO:
+            impact.direction = Direction.NEUTRAL
+            impact.strength = ImpactStrength.LOW
+
     _apply_market_status_labels(result, published_at)
 
     result.relevance_score = max((a.relevance for a in result.assets), default=0.0)

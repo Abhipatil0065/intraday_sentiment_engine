@@ -330,8 +330,21 @@ def _compatible_macro_release(a: tuple[str, str, str | None, str] | None,
     return True
 
 
+_PUBLISHER_SUFFIX_RE = re.compile(
+    r"(?:\s+[-|–—]\s+(?:report|fxstreet|financial times|reuters|bloomberg|cnbc|wsj|investing\.com.*|kitco|oilprice\.com|scmp.*|spa|marketwatch|barron's))+$"
+    r"|\s+by\s+investing\.com.*$",
+    re.IGNORECASE,
+)
+
+
 def normalise_tokens(title: str) -> set[str]:
-    text = _NUM_RE.sub(" ", title.lower())
+    cleaned = (title or "").strip()
+    while True:
+        nxt = _PUBLISHER_SUFFIX_RE.sub("", cleaned).strip()
+        if nxt == cleaned:
+            break
+        cleaned = nxt
+    text = _NUM_RE.sub(" ", cleaned.lower())
     text = _PUNCT_RE.sub(" ", text)
     return {w for w in _WORD_RE.findall(text) if w not in _STOPWORDS and len(w) > 2}
 

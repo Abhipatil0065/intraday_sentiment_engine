@@ -186,3 +186,61 @@ def test_mirrored_heuristic_pairs():
     vague = next(a for a in heuristic_analyze("SEC comments on crypto industry", "").assets if a.asset is Asset.BITCOIN)
     assert vague.direction in (Direction.MIXED, Direction.NEUTRAL)
     assert vague.strength is ImpactStrength.LOW
+
+
+def test_heuristic_noise_and_opinion_guards():
+    from app.analysis.event_deduplication import normalise_tokens
+    from app.analysis.news_classifier import heuristic_analyze
+
+    # No-asset noise headlines
+    for h in (
+        "iShares Gold ETF daily NAV notice",
+        "EUR/GBP Price Analysis: Looking for direction halfway through the range - FXStreet",
+        "Currency strength chart shows Yen leading",
+    ):
+        assert heuristic_analyze(h, "").assets == [], h
+
+    # Opinion / price-analysis cap: max LOW, no direction
+    for h in ("Gold Price Analysis: outlook turns cautious", "Why is Bitcoin moving today?"):
+        for a in heuristic_analyze(h, "").assets:
+            assert a.strength is ImpactStrength.LOW
+            assert a.direction in (Direction.MIXED, Direction.NEUTRAL)
+
+    # Publisher suffix dedup
+    t1 = normalise_tokens("Roche to invest 200M in Germany after policy reversal - report")
+    t2 = normalise_tokens("Roche to invest 200M in Germany after policy reversal - report By Investing.com - Investing.com South Africa")
+    assert t1 == t2
+
+    # Real Fed, OPEC, and Bitcoin ETF headlines must still score directionally
+    fed = next(a for a in heuristic_analyze("Fed delivers surprise rate hike", "").assets if a.asset is Asset.GOLD)
+    opec = next(a for a in heuristic_analyze("OPEC agrees to cut crude oil output", "").assets if a.asset is Asset.OIL)
+    btc = next(a for a in heuristic_analyze("Bitcoin ETF sees record inflows", "").assets if a.asset is Asset.BITCOIN)
+    assert fed.direction is Direction.BEARISH
+    assert opec.direction is Direction.BULLISH
+    assert btc.direction is Direction.BULLISH
+
+
+def test_strict_allowlist_gate():
+    from app.analysis.news_classifier import heuristic_analyze
+
+    # Camurus, Anglo copper, Canadian Dollar/BoC, NZD -> no direction
+    for h in (
+        "Camurus stock falls after FDA rejects acromegaly drug over manufacturing issues",
+        "Anglo American suspends Chile copper mine for 10 days over river contamination",
+        "Canadian Dollar: Excess supply limits BoC hike prospects - TD Securities",
+        "New Zealand Dollar gains against US Dollar despite Middle East risks, Fed hawkish stance",
+    ):
+        for a in heuristic_analyze(h, "").assets:
+            assert a.direction in (Direction.NEUTRAL, Direction.MIXED), (h, a.asset, a.direction)
+
+    # Dollar eases + hawkish Fed -> MIXED
+    res = heuristic_analyze("United States Dollar Index eases despite safe-haven demand, Fed hawkish signals", "")
+    assert any(a.direction is Direction.MIXED for a in res.assets)
+    assert not any(a.direction in (Direction.BULLISH, Direction.BEARISH) for a in res.assets)
+
+    # Non-US FX/CB headline whose body mentions US CPI/payrolls must still get no direction
+    boc = heuristic_analyze(
+        "Canadian Dollar slips after BoC holds rates",
+        "Traders are also watching US CPI and nonfarm payrolls next week.",
+    )
+    assert not any(a.direction in (Direction.BULLISH, Direction.BEARISH) for a in boc.assets)
