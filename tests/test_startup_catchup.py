@@ -90,3 +90,15 @@ def test_wake_detection_ignores_slow_cycle():
     assert detect_sleep_wake(wall_delta_seconds=600.0, mono_delta_seconds=600.0) is False
     # True sleep/hibernate: wall jumps 3h while monotonic barely moves.
     assert detect_sleep_wake(wall_delta_seconds=10800.0, mono_delta_seconds=12.0) is True
+
+
+def test_check_sleep_wake_end_to_end():
+    from app.services import pipeline
+
+    pipeline._last_tick_wall = None
+    pipeline._last_tick_mono = None
+    assert pipeline.check_sleep_wake(wall_now=1000.0, mono_now=100.0) is False
+    # Slow 600s cycle: NOT a wake.
+    assert pipeline.check_sleep_wake(wall_now=1600.0, mono_now=700.0) is False
+    # Simulated 3h sleep: wall jumps 10800s while monotonic advances 5s.
+    assert pipeline.check_sleep_wake(wall_now=12400.0, mono_now=705.0) is True

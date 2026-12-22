@@ -2122,7 +2122,8 @@ async def run_once() -> IngestStats:
                 _prev_row = session.get(_Setting, "last_successful_poll_utc")
                 _prev_dt = parse_timestamp(_prev_row.value)[0] if (_prev_row and _prev_row.value) else None
                 _downtime = (_now_utc - _prev_dt).total_seconds() if _prev_dt is not None else 0.0
-                if _downtime >= 300.0:
+                _woke = check_sleep_wake()
+                if _woke or _downtime >= 300.0:
                     _plan = _catchup.plan_catchup(
                         report.articles,
                         now_utc=_now_utc,
