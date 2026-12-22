@@ -2098,6 +2098,25 @@ async def run_once() -> IngestStats:
             # first); every article is still ingested, only the classification
             # mode differs.
             report.articles = _priority_sort_articles(report.articles)
+            try:
+                from app.models.db_models import Setting as _Setting
+                from app.services import catchup as _catchup
+                _now_utc = T.now_utc()
+                _prev_row = session.get(_Setting, "last_successful_poll_utc")
+                _prev_dt = parse_timestamp(_prev_row.value)[0] if (_prev_row and _prev_row.value) else None
+                _downtime = (_now_utc - _prev_dt).total_seconds() if _prev_dt is not None else 0.0
+                if _downtime >= 300.0:
+                    _plan = _catchup.plan_catchup(
+                        report.articles,
+                        now_utc=_now_utc,
+                        downtime_seconds=_downtime,
+                        llm_budget=LLM_BATCH_LIMIT,
+                    )
+                    report.articles = _plan["llm_queue"] + _plan["heuristic_queue"]
+                    _catchup.record_catchup({k: v for k, v in _plan.items() if k not in ("llm_queue", "heuristic_queue")})
+                    log.info("%s", _plan["dashboard_line"])
+            except Exception as _exc:  # noqa: BLE001
+                log.debug("Catch-up planning skipped: %s", _exc)
 
             llm_calls = 0
             for art in report.articles:
@@ -2233,6 +2252,12 @@ async def run_once() -> IngestStats:
 
         _last_update = T.now_utc()
         _last_successful_tick = _last_update.isoformat()
+        try:
+            from app.models.db_models import Setting
+            with session_scope() as _s:
+                _s.merge(Setting(key="last_successful_poll_utc", value=_last_successful_tick))
+        except Exception:  # noqa: BLE001
+            pass
         log.info(
             "Pipeline complete: fetched=%d new=%d rejected=%d dup=%d "
             "llm_new_ok=%d llm_new_fail=%d llm_new_skip_batch=%d llm_new_skip_breaker=%d "
