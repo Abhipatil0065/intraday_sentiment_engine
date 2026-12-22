@@ -656,6 +656,81 @@ def heuristic_analyze(title: str, body: str = "",
                 if impact.strength is ImpactStrength.VERY_HIGH:
                     impact.strength = ImpactStrength.HIGH
 
+    # General rule: US-China / trade export curbs and restrictions -> BEARISH for EQUITY.
+    if _re.search(
+        r"\b(?:export restrictions?|export controls?|export curbs?|chip curbs?|chip crackdown|trade war)\b",
+        _title_low,
+    ) and not _re.search(r"\b(?:ease|eases|eased|lift|lifts|lifted|relax|relaxes|relaxed|exempt)\b", _title_low):
+        eq = next((a for a in result.assets if a.asset is Asset.EQUITY), None)
+        if eq is not None:
+            eq.direction = Direction.BEARISH
+            if eq.strength is ImpactStrength.LOW:
+                eq.strength = ImpactStrength.HIGH
+            eq.transmission = _transmission_for(Asset.EQUITY, Direction.BEARISH)
+        else:
+            result.assets.append(AssetAnalysis(
+                asset=Asset.EQUITY, direction=Direction.BEARISH, strength=ImpactStrength.HIGH,
+                relevance=0.75, persistence=_persistence_from(result.category),
+                reason="Trade/export restrictions risk-off -> BEARISH for EQUITY.",
+                transmission=_transmission_for(Asset.EQUITY, Direction.BEARISH),
+            ))
+        # Export/chip restrictions must not trigger SILVER_INDUSTRIAL_DEMAND or crypto REGULATION_CLAMP.
+        if not _re.search(r"\b(?:silver|xag|slv)\b", _title_low):
+            ag = next((a for a in result.assets if a.asset is Asset.SILVER), None)
+            if ag is not None and ag.direction is Direction.BULLISH:
+                ag.direction = Direction.NEUTRAL
+                ag.strength = ImpactStrength.LOW
+        if not _re.search(r"\b(?:gold|xau|bullion|gld)\b", _title_low):
+            au = next((a for a in result.assets if a.asset is Asset.GOLD), None)
+            if au is not None and au.direction is Direction.MIXED:
+                au.direction = Direction.NEUTRAL
+                au.strength = ImpactStrength.LOW
+        if not _re.search(r"\b(?:bitcoin|btc|xbt|crypto)\b", _title_low):
+            bc = next((a for a in result.assets if a.asset is Asset.BITCOIN), None)
+            if bc is not None and bc.direction is Direction.BEARISH:
+                bc.direction = Direction.NEUTRAL
+                bc.strength = ImpactStrength.LOW
+
+    # General rule: corporate / institutional Bitcoin accumulation -> BULLISH for BTCUSD.
+    if _re.search(r"\b(?:bitcoin|btc)\b", _title_low) and _re.search(
+        r"\b(?:buying streak|buys\b|acquires\b|adds\b|accumulates\b|purchases\b)", _title_low
+    ) and not _re.search(r"\b(?:sells?|sold|dumps?|unloads?|outflows?)\b", _title_low):
+        btc = next((a for a in result.assets if a.asset is Asset.BITCOIN), None)
+        if btc is not None and btc.direction in (Direction.NEUTRAL, Direction.MIXED):
+            btc.direction = Direction.BULLISH
+            if btc.strength is ImpactStrength.LOW:
+                btc.strength = ImpactStrength.HIGH
+            btc.transmission = _transmission_for(Asset.BITCOIN, Direction.BULLISH)
+
+    _OPPOSING_CUES = (
+        bool(_re.search(r"\b(?:dollar.*(?:eases?|softens?|falls?|drops?|weakens?|slides?)|weaker dollar|softer usd|dovish)\b", _title_low))
+        and bool(_re.search(r"\b(?:hawkish|rate hike|hike bets|higher rates|tightening)\b", _title_low))
+    ) or (
+        bool(_re.search(r"\b(?:oversupply|glut)\b", _title_low))
+        and bool(_re.search(r"\b(?:clash|mideast|middle east|risks?|war|disruption)\b", _title_low))
+    )
+
+    # General rule: resolve MIXED on clear macro cues or non-causal "ahead of" / recap wording.
+    _HAS_HAWKISH_MACRO = bool(_re.search(
+        r"\b(?:hawkish fed|rate[- ]hike bets?|rate[- ]hike prospects?|higher yields?|lift yields?|lifts yields?|rising yields?)\b",
+        _title_low,
+    ))
+    _HAS_AHEAD_OF_NO_CAUSE = bool(_re.search(
+        r"\b(?:ahead of|at close of trade)\b|\bwhy is\b.*\bstock\b",
+        _title_low,
+    ))
+    if not _OPPOSING_CUES:
+        for impact in result.assets:
+            if impact.direction is Direction.MIXED:
+                if _HAS_HAWKISH_MACRO and impact.asset in (Asset.GOLD, Asset.SILVER, Asset.BITCOIN, Asset.EQUITY):
+                    impact.direction = Direction.BEARISH
+                    if impact.strength is ImpactStrength.LOW:
+                        impact.strength = ImpactStrength.HIGH
+                    impact.transmission = _transmission_for(impact.asset, Direction.BEARISH)
+                elif _HAS_AHEAD_OF_NO_CAUSE:
+                    impact.direction = Direction.NEUTRAL
+                    impact.strength = ImpactStrength.LOW
+
     # Strict final allowlist gate (heuristic only; LLM path untouched).
     _ASSET_DIRECT = {
         Asset.GOLD: r"\b(?:gold|xau|bullion|gld)\b",
@@ -673,7 +748,7 @@ def heuristic_analyze(title: str, body: str = "",
     _US_MACRO = bool(_re.search(
         r"\b(?:fed|fomc|powell|cpi|pce|ppi|nfp|payrolls?|jobless|unemployment|gdp|"
         r"inflation|real yields?|treasury yields?|bond yields?|us dollar|dollar index|dxy|"
-        r"dollar|china.*demand|tariff|sanctions|middle east|war|missile|strike|hormuz)\b",
+        r"dollar|china.*demand|tariff|sanctions|export (?:restrictions?|controls?|curbs?)|chip (?:curbs?|crackdown)|trade war|middle east|war|missile|strike|hormuz)\b",
         _title_low,
     ))
     _OPPOSING_CUES = (
@@ -712,6 +787,25 @@ def heuristic_analyze(title: str, body: str = "",
         if not named and not _US_MACRO:
             impact.direction = Direction.NEUTRAL
             impact.strength = ImpactStrength.LOW
+            continue
+        # Confidence gate: low-strength, low-relevance heuristic guesses stay NEUTRAL;
+        # clear ACTUAL releases, VERY_HIGH events, and HIGH-strength signals are untouched.
+        if (
+            result.report_kind is not ReportKind.ACTUAL
+            and impact.strength is ImpactStrength.LOW
+            and impact.relevance < 0.50
+        ):
+            impact.direction = Direction.NEUTRAL
+
+    # General rule: Silver follows Gold on pure US macro drivers (after allowlist gate).
+    if _HAS_HAWKISH_MACRO and not _NON_US_FX_CB and not _OPPOSING_CUES:
+        gold_imp = next((a for a in result.assets if a.asset is Asset.GOLD), None)
+        silver_imp = next((a for a in result.assets if a.asset is Asset.SILVER), None)
+        if gold_imp is not None and gold_imp.direction in (Direction.BULLISH, Direction.BEARISH):
+            if silver_imp is not None and silver_imp.direction in (Direction.NEUTRAL, Direction.MIXED):
+                silver_imp.direction = gold_imp.direction
+                silver_imp.strength = gold_imp.strength
+                silver_imp.transmission = _transmission_for(Asset.SILVER, gold_imp.direction)
 
     _apply_market_status_labels(result, published_at)
 
