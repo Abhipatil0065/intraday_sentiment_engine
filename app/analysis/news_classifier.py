@@ -686,6 +686,45 @@ def heuristic_analyze(title: str, body: str = "",
                 btc.strength = ImpactStrength.HIGH
             btc.transmission = _transmission_for(Asset.BITCOIN, Direction.BULLISH)
 
+    _OPPOSING_CUES = (
+        bool(_re.search(r"\b(?:dollar.*(?:eases?|softens?|falls?|drops?|weakens?|slides?)|weaker dollar|softer usd|dovish)\b", _title_low))
+        and bool(_re.search(r"\b(?:hawkish|rate hike|hike bets|higher rates|tightening)\b", _title_low))
+    ) or (
+        bool(_re.search(r"\b(?:oversupply|glut)\b", _title_low))
+        and bool(_re.search(r"\b(?:clash|mideast|middle east|risks?|war|disruption)\b", _title_low))
+    )
+
+    # General rule: resolve MIXED on clear macro cues or non-causal "ahead of" / recap wording.
+    _HAS_HAWKISH_MACRO = bool(_re.search(
+        r"\b(?:hawkish fed|rate[- ]hike bets?|rate[- ]hike prospects?|higher yields?|lift yields?|lifts yields?|rising yields?)\b",
+        _title_low,
+    ))
+    _HAS_AHEAD_OF_NO_CAUSE = bool(_re.search(
+        r"\b(?:ahead of|holds ground|at close of trade|why is|cyber incidents?)\b",
+        _title_low,
+    ))
+    if not _OPPOSING_CUES:
+        for impact in result.assets:
+            if impact.direction is Direction.MIXED:
+                if _HAS_HAWKISH_MACRO and impact.asset in (Asset.GOLD, Asset.SILVER, Asset.BITCOIN, Asset.EQUITY):
+                    impact.direction = Direction.BEARISH
+                    if impact.strength is ImpactStrength.LOW:
+                        impact.strength = ImpactStrength.HIGH
+                    impact.transmission = _transmission_for(impact.asset, Direction.BEARISH)
+                elif _HAS_AHEAD_OF_NO_CAUSE:
+                    impact.direction = Direction.NEUTRAL
+                    impact.strength = ImpactStrength.LOW
+
+    # General rule: Silver follows Gold on pure US macro drivers (rates/yields/Fed/USD).
+    if _HAS_HAWKISH_MACRO:
+        gold_imp = next((a for a in result.assets if a.asset is Asset.GOLD), None)
+        silver_imp = next((a for a in result.assets if a.asset is Asset.SILVER), None)
+        if gold_imp is not None and gold_imp.direction in (Direction.BULLISH, Direction.BEARISH):
+            if silver_imp is not None and silver_imp.direction in (Direction.NEUTRAL, Direction.MIXED):
+                silver_imp.direction = gold_imp.direction
+                silver_imp.strength = gold_imp.strength
+                silver_imp.transmission = _transmission_for(Asset.SILVER, gold_imp.direction)
+
     # Strict final allowlist gate (heuristic only; LLM path untouched).
     _ASSET_DIRECT = {
         Asset.GOLD: r"\b(?:gold|xau|bullion|gld)\b",
