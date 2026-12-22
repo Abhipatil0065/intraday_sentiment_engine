@@ -252,3 +252,19 @@ def test_why_is_fed_hiking_not_silenced():
     res = heuristic_analyze("Why is the Fed hiking rates?", "")
     gold = next((a for a in res.assets if a.asset is Asset.GOLD), None)
     assert gold is not None and gold.direction is Direction.BEARISH
+
+
+def test_export_controls_do_not_leak_to_silver_or_btc():
+    from app.analysis.news_classifier import heuristic_analyze
+
+    for h in (
+        "Semiconductor export restrictions weigh on regional equities",
+        "Government announces new chip export controls",
+    ):
+        res = heuristic_analyze(h, "")
+        eq = next((a for a in res.assets if a.asset is Asset.EQUITY), None)
+        ag = next((a for a in res.assets if a.asset is Asset.SILVER), None)
+        bc = next((a for a in res.assets if a.asset is Asset.BITCOIN), None)
+        assert eq is not None and eq.direction is Direction.BEARISH
+        assert ag is None or ag.direction is not Direction.BULLISH
+        assert bc is None or bc.direction is not Direction.BEARISH

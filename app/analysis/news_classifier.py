@@ -674,6 +674,17 @@ def heuristic_analyze(title: str, body: str = "",
                 reason="Trade/export restrictions risk-off -> BEARISH for EQUITY.",
                 transmission=_transmission_for(Asset.EQUITY, Direction.BEARISH),
             ))
+        # Export/chip restrictions must not trigger SILVER_INDUSTRIAL_DEMAND or crypto REGULATION_CLAMP.
+        if not _re.search(r"\b(?:silver|xag|slv)\b", _title_low):
+            ag = next((a for a in result.assets if a.asset is Asset.SILVER), None)
+            if ag is not None and ag.direction is Direction.BULLISH:
+                ag.direction = Direction.NEUTRAL
+                ag.strength = ImpactStrength.LOW
+        if not _re.search(r"\b(?:bitcoin|btc|xbt|crypto)\b", _title_low):
+            bc = next((a for a in result.assets if a.asset is Asset.BITCOIN), None)
+            if bc is not None and bc.direction is Direction.BEARISH:
+                bc.direction = Direction.NEUTRAL
+                bc.strength = ImpactStrength.LOW
 
     # General rule: corporate / institutional Bitcoin accumulation -> BULLISH for BTCUSD.
     if _re.search(r"\b(?:bitcoin|btc)\b", _title_low) and _re.search(
