@@ -1219,11 +1219,14 @@ def _etf_flow_duplicate_ids(
         if s.direction not in (Direction.BULLISH, Direction.BEARISH):
             continue
         title_low = (s.title or "").lower()
+        if "mixed" in title_low:
+            continue
         is_etf_flow = (
             s.category in (NewsCategory.BITCOIN_ETF_FLOWS, NewsCategory.ETF_FLOWS)
             or ("etf" in title_low and ("inflow" in title_low or "outflow" in title_low))
         )
-        if not is_etf_flow or s.published_at is None:
+        has_flow_figure = bool(re.search(r"\$\d|\d+\s*[mbk]\b|\b(?:million|billion|continue)\b", title_low))
+        if not is_etf_flow or not has_flow_figure or s.published_at is None:
             continue
         dt = _ensure_aware(s.published_at)
         key = (s.asset, dt.date(), s.direction)

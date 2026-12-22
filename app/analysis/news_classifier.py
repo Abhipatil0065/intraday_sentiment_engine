@@ -732,8 +732,8 @@ def heuristic_analyze(title: str, body: str = "",
                     impact.direction = Direction.NEUTRAL
                     impact.strength = ImpactStrength.LOW
 
-    # Pre-print guard: "await/assess/ahead of" with no actual figures -> NEUTRAL.
-    if result.report_kind is not ReportKind.ACTUAL and _re.search(
+    # Pre-print guard: "await/assess/ahead of" with no actual figures or clear hawkish macro cause -> NEUTRAL.
+    if result.report_kind is not ReportKind.ACTUAL and not _HAS_HAWKISH_MACRO and _re.search(
         r"\b(?:await|awaiting|assess|ahead of)\b", _title_low
     ) and not _re.search(r"\b(?:actual|vs\.?|versus)\b", _title_low):
         for impact in result.assets:
