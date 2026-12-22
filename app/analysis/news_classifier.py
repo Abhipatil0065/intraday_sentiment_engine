@@ -700,7 +700,7 @@ def heuristic_analyze(title: str, body: str = "",
         _title_low,
     ))
     _HAS_AHEAD_OF_NO_CAUSE = bool(_re.search(
-        r"\b(?:ahead of|holds ground|at close of trade|why is|cyber incidents?)\b",
+        r"\b(?:ahead of|at close of trade|why is)\b",
         _title_low,
     ))
     if not _OPPOSING_CUES:
@@ -714,16 +714,6 @@ def heuristic_analyze(title: str, body: str = "",
                 elif _HAS_AHEAD_OF_NO_CAUSE:
                     impact.direction = Direction.NEUTRAL
                     impact.strength = ImpactStrength.LOW
-
-    # General rule: Silver follows Gold on pure US macro drivers (rates/yields/Fed/USD).
-    if _HAS_HAWKISH_MACRO:
-        gold_imp = next((a for a in result.assets if a.asset is Asset.GOLD), None)
-        silver_imp = next((a for a in result.assets if a.asset is Asset.SILVER), None)
-        if gold_imp is not None and gold_imp.direction in (Direction.BULLISH, Direction.BEARISH):
-            if silver_imp is not None and silver_imp.direction in (Direction.NEUTRAL, Direction.MIXED):
-                silver_imp.direction = gold_imp.direction
-                silver_imp.strength = gold_imp.strength
-                silver_imp.transmission = _transmission_for(Asset.SILVER, gold_imp.direction)
 
     # Strict final allowlist gate (heuristic only; LLM path untouched).
     _ASSET_DIRECT = {
@@ -790,6 +780,16 @@ def heuristic_analyze(title: str, body: str = "",
             and impact.relevance < 0.50
         ):
             impact.direction = Direction.NEUTRAL
+
+    # General rule: Silver follows Gold on pure US macro drivers (after allowlist gate).
+    if _HAS_HAWKISH_MACRO and not _NON_US_FX_CB and not _OPPOSING_CUES:
+        gold_imp = next((a for a in result.assets if a.asset is Asset.GOLD), None)
+        silver_imp = next((a for a in result.assets if a.asset is Asset.SILVER), None)
+        if gold_imp is not None and gold_imp.direction in (Direction.BULLISH, Direction.BEARISH):
+            if silver_imp is not None and silver_imp.direction in (Direction.NEUTRAL, Direction.MIXED):
+                silver_imp.direction = gold_imp.direction
+                silver_imp.strength = gold_imp.strength
+                silver_imp.transmission = _transmission_for(Asset.SILVER, gold_imp.direction)
 
     _apply_market_status_labels(result, published_at)
 
