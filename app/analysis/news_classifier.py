@@ -656,6 +656,36 @@ def heuristic_analyze(title: str, body: str = "",
                 if impact.strength is ImpactStrength.VERY_HIGH:
                     impact.strength = ImpactStrength.HIGH
 
+    # General rule: US-China / trade export curbs and restrictions -> BEARISH for EQUITY.
+    if _re.search(
+        r"\b(?:export restrictions?|export controls?|export curbs?|chip curbs?|chip crackdown|trade war)\b",
+        _title_low,
+    ) and not _re.search(r"\b(?:ease|eases|eased|lift|lifts|lifted|relax|relaxes|relaxed|exempt)\b", _title_low):
+        eq = next((a for a in result.assets if a.asset is Asset.EQUITY), None)
+        if eq is not None:
+            eq.direction = Direction.BEARISH
+            if eq.strength is ImpactStrength.LOW:
+                eq.strength = ImpactStrength.HIGH
+            eq.transmission = _transmission_for(Asset.EQUITY, Direction.BEARISH)
+        else:
+            result.assets.append(AssetAnalysis(
+                asset=Asset.EQUITY, direction=Direction.BEARISH, strength=ImpactStrength.HIGH,
+                relevance=0.75, persistence=_persistence_from(result.category),
+                reason="Trade/export restrictions risk-off -> BEARISH for EQUITY.",
+                transmission=_transmission_for(Asset.EQUITY, Direction.BEARISH),
+            ))
+
+    # General rule: corporate / institutional Bitcoin accumulation -> BULLISH for BTCUSD.
+    if _re.search(r"\b(?:bitcoin|btc)\b", _title_low) and _re.search(
+        r"\b(?:buying streak|buys\b|acquires\b|adds\b|accumulates\b|purchases\b)", _title_low
+    ) and not _re.search(r"\b(?:sells?|sold|dumps?|unloads?|outflows?)\b", _title_low):
+        btc = next((a for a in result.assets if a.asset is Asset.BITCOIN), None)
+        if btc is not None and btc.direction in (Direction.NEUTRAL, Direction.MIXED):
+            btc.direction = Direction.BULLISH
+            if btc.strength is ImpactStrength.LOW:
+                btc.strength = ImpactStrength.HIGH
+            btc.transmission = _transmission_for(Asset.BITCOIN, Direction.BULLISH)
+
     # Strict final allowlist gate (heuristic only; LLM path untouched).
     _ASSET_DIRECT = {
         Asset.GOLD: r"\b(?:gold|xau|bullion|gld)\b",
@@ -673,7 +703,7 @@ def heuristic_analyze(title: str, body: str = "",
     _US_MACRO = bool(_re.search(
         r"\b(?:fed|fomc|powell|cpi|pce|ppi|nfp|payrolls?|jobless|unemployment|gdp|"
         r"inflation|real yields?|treasury yields?|bond yields?|us dollar|dollar index|dxy|"
-        r"dollar|china.*demand|tariff|sanctions|middle east|war|missile|strike|hormuz)\b",
+        r"dollar|china.*demand|tariff|sanctions|export (?:restrictions?|controls?|curbs?)|chip (?:curbs?|crackdown)|trade war|middle east|war|missile|strike|hormuz)\b",
         _title_low,
     ))
     _OPPOSING_CUES = (
