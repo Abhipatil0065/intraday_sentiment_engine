@@ -85,6 +85,23 @@ _dedup = EventDeduplicator()
 _dedup_seeded = False
 _last_update: datetime | None = None
 _last_successful_tick: str | None = None
+_last_tick_wall: float | None = None
+_last_tick_mono: float | None = None
+
+
+def check_sleep_wake(wall_now: float | None = None, mono_now: float | None = None) -> bool:
+    """Return True only when wall clock jumped ahead of monotonic clock (sleep/wake)."""
+    import time as _time
+    from app.services.catchup import detect_sleep_wake
+
+    global _last_tick_wall, _last_tick_mono
+    w = _time.time() if wall_now is None else wall_now
+    m = _time.monotonic() if mono_now is None else mono_now
+    woke = False
+    if _last_tick_wall is not None and _last_tick_mono is not None:
+        woke = detect_sleep_wake(w - _last_tick_wall, m - _last_tick_mono)
+    _last_tick_wall, _last_tick_mono = w, m
+    return woke
 _news_since_update = 0
 _running = False
 _last_regime = None  # RegimeAssessment from the most recent recompute

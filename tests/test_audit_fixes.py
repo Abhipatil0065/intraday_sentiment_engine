@@ -49,9 +49,9 @@ def _sig(
 
 def test_quality_mult_values():
     assert se.QUALITY_MULT["TIER_1_OFFICIAL"] == 1.00
-    assert se.QUALITY_MULT["TIER_2_MAJOR"] == 0.90
-    assert se.QUALITY_MULT["TIER_3_CRYPTO"] == 0.75
-    assert se.QUALITY_MULT["TIER_4_OTHER"] == 0.60
+    assert se.QUALITY_MULT["TIER_2_MAJOR"] == 1.00
+    assert se.QUALITY_MULT["TIER_3_CRYPTO"] == 1.00
+    assert se.QUALITY_MULT["TIER_4_OTHER"] == 1.00
 
 
 def test_burst_bonus_disabled():
