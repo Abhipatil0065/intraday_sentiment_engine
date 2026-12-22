@@ -712,6 +712,15 @@ def heuristic_analyze(title: str, body: str = "",
         if not named and not _US_MACRO:
             impact.direction = Direction.NEUTRAL
             impact.strength = ImpactStrength.LOW
+            continue
+        # Confidence gate: low-strength, low-relevance heuristic guesses stay NEUTRAL;
+        # clear ACTUAL releases, VERY_HIGH events, and HIGH-strength signals are untouched.
+        if (
+            result.report_kind is not ReportKind.ACTUAL
+            and impact.strength is ImpactStrength.LOW
+            and impact.relevance < 0.50
+        ):
+            impact.direction = Direction.NEUTRAL
 
     _apply_market_status_labels(result, published_at)
 
