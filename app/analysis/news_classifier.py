@@ -680,6 +680,11 @@ def heuristic_analyze(title: str, body: str = "",
             if ag is not None and ag.direction is Direction.BULLISH:
                 ag.direction = Direction.NEUTRAL
                 ag.strength = ImpactStrength.LOW
+        if not _re.search(r"\b(?:gold|xau|bullion|gld)\b", _title_low):
+            au = next((a for a in result.assets if a.asset is Asset.GOLD), None)
+            if au is not None and au.direction is Direction.MIXED:
+                au.direction = Direction.NEUTRAL
+                au.strength = ImpactStrength.LOW
         if not _re.search(r"\b(?:bitcoin|btc|xbt|crypto)\b", _title_low):
             bc = next((a for a in result.assets if a.asset is Asset.BITCOIN), None)
             if bc is not None and bc.direction is Direction.BEARISH:

@@ -23,3 +23,5 @@ Issues observed while wrapping up Phase A.2 and adding Oil (`USOIL`). Left unfix
 - `app/analysis/release_surprise.py`: EIA/API crude inventory prints are not in `_RELEASE_NOUNS` / `HOT_DIRECTION` (relies on `OIL_SUPPLY_TIGHTNESS` / `OIL_SUPPLY_GLUT` cues instead of numeric actual-vs-forecast surprise).
 - Non-Oil headline mismatches remain in `tests/golden/real_headlines_to_label.jsonl` (`XAUUSD`, `XAGUSD`, `BTCUSD`, `EQUITY` on `REAL_02`, `REAL_03`, `REAL_04`, `REAL_06`, `REAL_07`, `REAL_14`, `REAL_15`, `REAL_17`, `REAL_21`, `REAL_22`, `REAL_26`, `REAL_29`) and `90` `known_defect` rows in `tests/golden/headlines.jsonl`.
 - `tests/test_step4_transmission_map.py::test_equity_keys_present`: still asserts legacy Step 4e `("OIL_SUPPLY_GLUT", [1, 0.20])` for `EQUITY`, whereas `EQUITY` now treats `OIL_SUPPLY_GLUT` as neutral `[0, 0.0]`.
+
+- "chip" and "restrictions" keyword false matches for Silver and Bitcoin outside export-control headlines.
