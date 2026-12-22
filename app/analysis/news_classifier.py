@@ -700,7 +700,7 @@ def heuristic_analyze(title: str, body: str = "",
         _title_low,
     ))
     _HAS_AHEAD_OF_NO_CAUSE = bool(_re.search(
-        r"\b(?:ahead of|at close of trade|why is)\b",
+        r"\b(?:ahead of|at close of trade)\b|\bwhy is\b.*\bstock\b",
         _title_low,
     ))
     if not _OPPOSING_CUES:

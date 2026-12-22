@@ -244,3 +244,11 @@ def test_strict_allowlist_gate():
         "Traders are also watching US CPI and nonfarm payrolls next week.",
     )
     assert not any(a.direction in (Direction.BULLISH, Direction.BEARISH) for a in boc.assets)
+
+
+def test_why_is_fed_hiking_not_silenced():
+    from app.analysis.news_classifier import heuristic_analyze
+
+    res = heuristic_analyze("Why is the Fed hiking rates?", "")
+    gold = next((a for a in res.assets if a.asset is Asset.GOLD), None)
+    assert gold is not None and gold.direction is Direction.BEARISH
