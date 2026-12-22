@@ -633,6 +633,7 @@
     <div id="journalBody"></div>
   </div>
 </main>
+<div id="catchup-line" style="font-size:12px;opacity:.85;margin-bottom:4px;display:none;"></div>
 <footer id="disclaimer">News-based intraday sentiment. Not a price prediction, not financial advice.</footer>
 <script>
 let ws=null, backoff=1000, DATA=null, activeFilter='ALL';
@@ -1500,6 +1501,7 @@ function render(d){
   else FEED.total=Math.max(FEED.total,FEED.loaded);
   renderFeed(FEED.items);
   document.getElementById('disclaimer').textContent=d.disclaimer||'';
+  const cl=document.getElementById('catchup-line');if(cl){if(d.catchup&&d.catchup.dashboard_line){cl.textContent=d.catchup.dashboard_line;cl.style.display='block';cl.style.color=d.catchup.history_gap_warning?'#f59e0b':'';}else{cl.style.display='none';}}
 }
 async function load(){
   try{

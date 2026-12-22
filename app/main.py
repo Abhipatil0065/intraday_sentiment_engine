@@ -886,6 +886,7 @@ def build_payload(session) -> dict:
             "last_snapshot_utc": health_metrics.get("last_snapshot_utc"),
             "per_source": health_metrics.get("per_source", {}),
         },
+        "catchup": __import__("app.services.catchup", fromlist=["get_last_catchup"]).get_last_catchup(),
         "disclaimer": (
             "NEWS-BASED INTRADAY SENTIMENT. Not a price prediction, not a "
             "trading signal, and not financial advice."

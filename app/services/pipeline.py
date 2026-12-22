@@ -85,6 +85,23 @@ _dedup = EventDeduplicator()
 _dedup_seeded = False
 _last_update: datetime | None = None
 _last_successful_tick: str | None = None
+_last_tick_wall: float | None = None
+_last_tick_mono: float | None = None
+
+
+def check_sleep_wake(wall_now: float | None = None, mono_now: float | None = None) -> bool:
+    """Return True only when wall clock jumped ahead of monotonic clock (sleep/wake)."""
+    import time as _time
+    from app.services.catchup import detect_sleep_wake
+
+    global _last_tick_wall, _last_tick_mono
+    w = _time.time() if wall_now is None else wall_now
+    m = _time.monotonic() if mono_now is None else mono_now
+    woke = False
+    if _last_tick_wall is not None and _last_tick_mono is not None:
+        woke = detect_sleep_wake(w - _last_tick_wall, m - _last_tick_mono)
+    _last_tick_wall, _last_tick_mono = w, m
+    return woke
 _news_since_update = 0
 _running = False
 _last_regime = None  # RegimeAssessment from the most recent recompute
@@ -2098,6 +2115,29 @@ async def run_once() -> IngestStats:
             # first); every article is still ingested, only the classification
             # mode differs.
             report.articles = _priority_sort_articles(report.articles)
+            try:
+                from sqlalchemy import text as _text
+                from app.services import catchup as _catchup
+                _now_utc = T.now_utc()
+                session.execute(_text("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)"))
+                _prev_val = session.execute(
+                    _text("SELECT value FROM settings WHERE key = 'last_successful_poll_utc'")
+                ).scalar()
+                _prev_dt = parse_timestamp(_prev_val)[0] if _prev_val else None
+                _downtime = (_now_utc - _prev_dt).total_seconds() if _prev_dt is not None else 0.0
+                _woke = check_sleep_wake()
+                if _woke or _downtime >= 300.0:
+                    _plan = _catchup.plan_catchup(
+                        report.articles,
+                        now_utc=_now_utc,
+                        downtime_seconds=_downtime,
+                        llm_budget=LLM_BATCH_LIMIT,
+                    )
+                    report.articles = _plan["llm_queue"] + _plan["heuristic_queue"]
+                    _catchup.record_catchup({k: v for k, v in _plan.items() if k not in ("llm_queue", "heuristic_queue")})
+                    log.info("%s", _plan["dashboard_line"])
+            except Exception as _exc:  # noqa: BLE001
+                log.debug("Catch-up planning skipped: %s", _exc)
 
             llm_calls = 0
             for art in report.articles:
@@ -2233,6 +2273,16 @@ async def run_once() -> IngestStats:
 
         _last_update = T.now_utc()
         _last_successful_tick = _last_update.isoformat()
+        try:
+            from sqlalchemy import text as _text
+            with session_scope() as _s:
+                _s.execute(_text("CREATE TABLE IF NOT EXISTS settings (key VARCHAR(64) PRIMARY KEY, value TEXT NOT NULL, updated_at DATETIME NOT NULL)"))
+                _s.execute(
+                    _text("INSERT OR REPLACE INTO settings (key, value, updated_at) VALUES ('last_successful_poll_utc', :v, :v)"),
+                    {"v": _last_successful_tick},
+                )
+        except Exception:  # noqa: BLE001
+            pass
         log.info(
             "Pipeline complete: fetched=%d new=%d rejected=%d dup=%d "
             "llm_new_ok=%d llm_new_fail=%d llm_new_skip_batch=%d llm_new_skip_breaker=%d "
