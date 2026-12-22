@@ -24,3 +24,7 @@ venv/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Test / runtime output artifacts (do not commit)
+_test_results*.txt
+fallback_review.csv
