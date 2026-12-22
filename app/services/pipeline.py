@@ -2116,11 +2116,14 @@ async def run_once() -> IngestStats:
             # mode differs.
             report.articles = _priority_sort_articles(report.articles)
             try:
-                from app.models.db_models import Setting as _Setting
+                from sqlalchemy import text as _text
                 from app.services import catchup as _catchup
                 _now_utc = T.now_utc()
-                _prev_row = session.get(_Setting, "last_successful_poll_utc")
-                _prev_dt = parse_timestamp(_prev_row.value)[0] if (_prev_row and _prev_row.value) else None
+                session.execute(_text("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)"))
+                _prev_val = session.execute(
+                    _text("SELECT value FROM settings WHERE key = 'last_successful_poll_utc'")
+                ).scalar()
+                _prev_dt = parse_timestamp(_prev_val)[0] if _prev_val else None
                 _downtime = (_now_utc - _prev_dt).total_seconds() if _prev_dt is not None else 0.0
                 _woke = check_sleep_wake()
                 if _woke or _downtime >= 300.0:
@@ -2271,9 +2274,13 @@ async def run_once() -> IngestStats:
         _last_update = T.now_utc()
         _last_successful_tick = _last_update.isoformat()
         try:
-            from app.models.db_models import Setting
+            from sqlalchemy import text as _text
             with session_scope() as _s:
-                _s.merge(Setting(key="last_successful_poll_utc", value=_last_successful_tick))
+                _s.execute(_text("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)"))
+                _s.execute(
+                    _text("INSERT OR REPLACE INTO settings (key, value) VALUES ('last_successful_poll_utc', :v)"),
+                    {"v": _last_successful_tick},
+                )
         except Exception:  # noqa: BLE001
             pass
         log.info(
