@@ -2276,9 +2276,9 @@ async def run_once() -> IngestStats:
         try:
             from sqlalchemy import text as _text
             with session_scope() as _s:
-                _s.execute(_text("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)"))
+                _s.execute(_text("CREATE TABLE IF NOT EXISTS settings (key VARCHAR(64) PRIMARY KEY, value TEXT NOT NULL, updated_at DATETIME NOT NULL)"))
                 _s.execute(
-                    _text("INSERT OR REPLACE INTO settings (key, value) VALUES ('last_successful_poll_utc', :v)"),
+                    _text("INSERT OR REPLACE INTO settings (key, value, updated_at) VALUES ('last_successful_poll_utc', :v, :v)"),
                     {"v": _last_successful_tick},
                 )
         except Exception:  # noqa: BLE001
