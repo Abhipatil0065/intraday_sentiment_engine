@@ -168,9 +168,9 @@ def _passes_impact_gate(s: WeightedSignal) -> bool:
 
 QUALITY_MULT = {
     "TIER_1_OFFICIAL": 1.00,
-    "TIER_2_MAJOR": 0.90,
-    "TIER_3_CRYPTO": 0.75,
-    "TIER_4_OTHER": 0.60,
+    "TIER_2_MAJOR": 1.00,
+    "TIER_3_CRYPTO": 1.00,
+    "TIER_4_OTHER": 1.00,
 }
 
 # Earnings mega-cap name patterns (Item 6).
