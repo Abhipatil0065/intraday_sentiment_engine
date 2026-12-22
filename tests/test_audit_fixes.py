@@ -281,3 +281,33 @@ def test_round1_general_rules():
     for h in ("Regional index: stocks advance in quiet session", "Crypto and gold annual outlook for next year"):
         for a in heuristic_analyze(h, "").assets:
             assert a.direction in (Direction.NEUTRAL, Direction.NONE) if hasattr(Direction, "NONE") else a.direction is Direction.NEUTRAL
+
+
+def test_round2_preprint_supply_and_etf_dedup():
+    from datetime import timedelta
+    from app.analysis.news_classifier import heuristic_analyze
+
+    # 1. Pre-print guard: "await/assess/ahead of" without figures -> NEUTRAL; actual release unaffected
+    for a in heuristic_analyze("Gold moves higher as traders await inflation data and assess dollar strength", "").assets:
+        assert a.direction is Direction.NEUTRAL
+    cpi = next(a for a in heuristic_analyze("US CPI Actual 3.5% vs 3.1% Forecast", "").assets if a.asset is Asset.GOLD)
+    assert cpi.direction is Direction.BEARISH
+
+    # 2. Supply obstacle / long-horizon guard vs real production boost
+    obs = next((a for a in heuristic_analyze("Regional oil producers face mammoth task of repairing infrastructure to boost output", "").assets if a.asset is Asset.OIL), None)
+    assert obs is None or obs.direction is Direction.NEUTRAL
+    opec = next(a for a in heuristic_analyze("OPEC+ to boost crude oil output next month", "").assets if a.asset is Asset.OIL)
+    assert opec.direction is Direction.BEARISH
+
+    # 3. Same-day same-direction ETF-flow dedup for BTCUSD (opposite/next-day kept separate)
+    now = datetime(2026, 12, 22, 12, 0, tzinfo=timezone.utc)
+    e1 = _sig(asset=Asset.BITCOIN, title="Bitcoin ETF sees $500M outflows", direction=Direction.BEARISH,
+              category=NewsCategory.BITCOIN_ETF_FLOWS, now=now, cluster_id="e1")
+    e2 = _sig(asset=Asset.BITCOIN, title="Spot Bitcoin ETF outflows continue", direction=Direction.BEARISH,
+              category=NewsCategory.BITCOIN_ETF_FLOWS, now=now - timedelta(hours=1), cluster_id="e2")
+    e3 = _sig(asset=Asset.BITCOIN, title="Bitcoin ETF sees $200M inflows", direction=Direction.BULLISH,
+              category=NewsCategory.BITCOIN_ETF_FLOWS, now=now, cluster_id="e3")
+    e4 = _sig(asset=Asset.BITCOIN, title="Bitcoin ETF outflows yesterday", direction=Direction.BEARISH,
+              category=NewsCategory.BITCOIN_ETF_FLOWS, now=now - timedelta(days=1), cluster_id="e4")
+    agg = se._aggregate([e1, e2, e3, e4], now)
+    assert agg["used"] == 3  # e1+e2 merged; e3 (opposite) and e4 (prev day) kept

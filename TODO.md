@@ -25,3 +25,5 @@ Issues observed while wrapping up Phase A.2 and adding Oil (`USOIL`). Left unfix
 - `tests/test_step4_transmission_map.py::test_equity_keys_present`: still asserts legacy Step 4e `("OIL_SUPPLY_GLUT", [1, 0.20])` for `EQUITY`, whereas `EQUITY` now treats `OIL_SUPPLY_GLUT` as neutral `[0, 0.0]`.
 
 - "chip" and "restrictions" keyword false matches for Silver and Bitcoin outside export-control headlines.
+
+- LLM prompt: cap secondary geopolitical spillover weight on commodity-specific attacks and label "mixed inflows" recaps as MIXED.
