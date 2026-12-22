@@ -268,3 +268,16 @@ def test_export_controls_do_not_leak_to_silver_or_btc():
         assert eq is not None and eq.direction is Direction.BEARISH
         assert ag is None or ag.direction is not Direction.BULLISH
         assert bc is None or bc.direction is not Direction.BEARISH
+
+
+def test_round1_general_rules():
+    from app.analysis.news_classifier import heuristic_analyze
+
+    # Mining acquisitions and private placements -> no assets
+    assert heuristic_analyze("Junior mining firm acquires regional gold mine", "").assets == []
+    assert heuristic_analyze("Exploration company closes private placement", "").assets == []
+
+    # Market recap / outlook -> NEUTRAL (not MIXED)
+    for h in ("Regional index: stocks advance in quiet session", "Crypto and gold annual outlook for next year"):
+        for a in heuristic_analyze(h, "").assets:
+            assert a.direction in (Direction.NEUTRAL, Direction.NONE) if hasattr(Direction, "NONE") else a.direction is Direction.NEUTRAL

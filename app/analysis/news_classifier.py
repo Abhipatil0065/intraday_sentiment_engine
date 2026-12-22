@@ -600,6 +600,7 @@ def heuristic_analyze(title: str, body: str = "",
     _no_asset_noise = bool(
         _re.search(r"\b(?:net asset value|nav notice|etf nav|daily nav)\b", lowered)
         or _re.search(r"\b(?:currency strength|fx strength)\b", lowered)
+        or _re.search(r"\b(?:mining\b.*\b(?:acquires?|acquisition|private placement)|acquires?\b.*\bgold mine|private placement)\b", lowered)
         or _re.search(r"\b(?:eur|gbp|jpy|chf|aud|nzd|cad|sek|nok|sgd|hkd|cny|inr|mxn|brl|zar|try)/(?:eur|gbp|jpy|chf|aud|nzd|cad|sek|nok|sgd|hkd|cny|inr|mxn|brl|zar|try)\b", lowered)
     )
     if not _no_asset_noise and not tq.is_pure_price_derived(text, has_news_event=_has_news_event):
@@ -712,11 +713,11 @@ def heuristic_analyze(title: str, body: str = "",
 
     # General rule: resolve MIXED on clear macro cues or non-causal "ahead of" / recap wording.
     _HAS_HAWKISH_MACRO = bool(_re.search(
-        r"\b(?:hawkish fed|rate[- ]hike bets?|rate[- ]hike prospects?|higher yields?|lift yields?|lifts yields?|rising yields?)\b",
+        r"\b(?:hawkish fed|rate[- ]hike bets?|rate[- ]hike prospects?|higher yields?|elevated (?:us )?yields?|lift yields?|lifts yields?|rising yields?)\b",
         _title_low,
     ))
     _HAS_AHEAD_OF_NO_CAUSE = bool(_re.search(
-        r"\b(?:ahead of|at close of trade)\b|\bwhy is\b.*\bstock\b",
+        r"\b(?:ahead of|at close of trade|stocks? advance|closed lower|closed higher|year-end outlook|outlook)\b|\bwhy is\b.*\bstock\b",
         _title_low,
     ))
     if not _OPPOSING_CUES:

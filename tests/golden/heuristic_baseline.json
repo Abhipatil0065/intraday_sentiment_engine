@@ -1,0 +1,501 @@
+{
+  "train": {
+    "total_ok": 44,
+    "total_n": 60,
+    "accuracy": 0.7333,
+    "asset_tagging_accuracy": 0.907,
+    "per_asset": {
+      "BTCUSD": {
+        "ok": 6,
+        "total": 12
+      },
+      "EQUITY": {
+        "ok": 8,
+        "total": 12
+      },
+      "NONE": {
+        "ok": 17,
+        "total": 17
+      },
+      "USOIL": {
+        "ok": 2,
+        "total": 2
+      },
+      "XAGUSD": {
+        "ok": 3,
+        "total": 4
+      },
+      "XAUUSD": {
+        "ok": 8,
+        "total": 13
+      }
+    },
+    "causes": {
+      "BTCUSD: pred=MIXED gold=NEUTRAL": 4,
+      "XAUUSD: pred=MIXED gold=NEUTRAL": 4,
+      "EQUITY: pred=NONE gold=NEUTRAL": 2,
+      "EQUITY: pred=MIXED gold=BULLISH": 1,
+      "XAGUSD: pred=NONE gold=BEARISH": 1,
+      "BTCUSD: pred=BULLISH gold=MIXED": 1,
+      "EQUITY: pred=MIXED gold=NEUTRAL": 1,
+      "BTCUSD: pred=NONE gold=NEUTRAL": 1,
+      "XAUUSD: pred=MIXED gold=BEARISH": 1
+    },
+    "predictions": {
+      "63": {
+        "BTCUSD": "NEUTRAL",
+        "EQUITY": "NEUTRAL"
+      },
+      "80": {
+        "XAUUSD": "MIXED",
+        "XAGUSD": "MIXED",
+        "BTCUSD": "MIXED",
+        "EQUITY": "MIXED"
+      },
+      "31": {},
+      "64": {
+        "XAUUSD": "MIXED",
+        "XAGUSD": "MIXED",
+        "BTCUSD": "MIXED",
+        "EQUITY": "MIXED",
+        "USOIL": "NEUTRAL"
+      },
+      "38": {},
+      "70": {
+        "XAUUSD": "MIXED",
+        "XAGUSD": "MIXED",
+        "BTCUSD": "MIXED",
+        "EQUITY": "MIXED",
+        "USOIL": "NEUTRAL"
+      },
+      "11": {
+        "XAUUSD": "NEUTRAL",
+        "XAGUSD": "MIXED",
+        "BTCUSD": "MIXED",
+        "EQUITY": "BEARISH",
+        "USOIL": "NEUTRAL"
+      },
+      "57": {
+        "XAUUSD": "MIXED",
+        "XAGUSD": "MIXED",
+        "BTCUSD": "MIXED",
+        "EQUITY": "MIXED",
+        "USOIL": "NEUTRAL"
+      },
+      "72": {
+        "XAUUSD": "BEARISH",
+        "XAGUSD": "BEARISH",
+        "BTCUSD": "BEARISH",
+        "EQUITY": "BEARISH",
+        "USOIL": "NEUTRAL"
+      },
+      "47": {
+        "XAUUSD": "NEUTRAL",
+        "XAGUSD": "NEUTRAL",
+        "BTCUSD": "NEUTRAL",
+        "EQUITY": "NEUTRAL",
+        "USOIL": "NEUTRAL"
+      },
+      "18": {},
+      "91": {
+        "XAUUSD": "MIXED",
+        "XAGUSD": "MIXED",
+        "BTCUSD": "MIXED",
+        "EQUITY": "MIXED",
+        "USOIL": "NEUTRAL"
+      },
+      "75": {
+        "XAUUSD": "MIXED",
+        "XAGUSD": "MIXED",
+        "BTCUSD": "MIXED",
+        "EQUITY": "MIXED",
+        "USOIL": "NEUTRAL"
+      },
+      "46": {
+        "XAUUSD": "MIXED",
+        "XAGUSD": "MIXED",
+        "BTCUSD": "MIXED",
+        "EQUITY": "MIXED"
+      },
+      "51": {
+        "XAUUSD": "NEUTRAL",
+        "XAGUSD": "NEUTRAL",
+        "BTCUSD": "NEUTRAL",
+        "EQUITY": "NEUTRAL",
+        "USOIL": "NEUTRAL"
+      },
+      "79": {
+        "BTCUSD": "NEUTRAL"
+      },
+      "33": {
+        "XAUUSD": "BEARISH",
+        "XAGUSD": "BEARISH",
+        "BTCUSD": "NEUTRAL",
+        "EQUITY": "NEUTRAL",
+        "USOIL": "NEUTRAL"
+      },
+      "71": {},
+      "97": {},
+      "2": {
+        "XAUUSD": "MIXED",
+        "XAGUSD": "MIXED",
+        "BTCUSD": "BEARISH",
+        "EQUITY": "MIXED"
+      },
+      "89": {
+        "XAUUSD": "MIXED",
+        "XAGUSD": "MIXED",
+        "BTCUSD": "MIXED",
+        "EQUITY": "MIXED",
+        "USOIL": "NEUTRAL"
+      },
+      "68": {
+        "XAUUSD": "MIXED",
+        "XAGUSD": "MIXED",
+        "BTCUSD": "MIXED",
+        "EQUITY": "MIXED",
+        "USOIL": "NEUTRAL"
+      },
+      "21": {
+        "BTCUSD": "BULLISH",
+        "EQUITY": "MIXED"
+      },
+      "86": {
+        "XAUUSD": "BEARISH",
+        "XAGUSD": "BEARISH",
+        "BTCUSD": "BEARISH",
+        "EQUITY": "BEARISH",
+        "USOIL": "NEUTRAL"
+      },
+      "25": {
+        "BTCUSD": "MIXED",
+        "EQUITY": "MIXED"
+      },
+      "26": {
+        "BTCUSD": "NEUTRAL"
+      },
+      "52": {
+        "XAUUSD": "BEARISH",
+        "XAGUSD": "BEARISH",
+        "BTCUSD": "NEUTRAL",
+        "EQUITY": "NEUTRAL",
+        "USOIL": "NEUTRAL"
+      },
+      "59": {
+        "XAUUSD": "NEUTRAL",
+        "XAGUSD": "NEUTRAL",
+        "BTCUSD": "MIXED",
+        "EQUITY": "MIXED",
+        "USOIL": "NEUTRAL"
+      },
+      "41": {
+        "XAUUSD": "BEARISH",
+        "XAGUSD": "BEARISH",
+        "BTCUSD": "BEARISH",
+        "EQUITY": "BEARISH",
+        "USOIL": "NEUTRAL"
+      },
+      "78": {
+        "BTCUSD": "BULLISH"
+      },
+      "40": {
+        "XAUUSD": "MIXED",
+        "XAGUSD": "MIXED",
+        "BTCUSD": "BEARISH",
+        "EQUITY": "MIXED"
+      },
+      "10": {
+        "XAUUSD": "MIXED",
+        "XAGUSD": "MIXED",
+        "BTCUSD": "MIXED",
+        "EQUITY": "MIXED",
+        "USOIL": "NEUTRAL"
+      },
+      "84": {
+        "XAUUSD": "MIXED",
+        "XAGUSD": "NEUTRAL",
+        "BTCUSD": "MIXED",
+        "USOIL": "NEUTRAL"
+      },
+      "4": {
+        "XAUUSD": "MIXED",
+        "XAGUSD": "MIXED",
+        "BTCUSD": "MIXED",
+        "EQUITY": "MIXED",
+        "USOIL": "NEUTRAL"
+      },
+      "19": {
+        "XAUUSD": "NEUTRAL",
+        "XAGUSD": "NEUTRAL",
+        "BTCUSD": "NEUTRAL",
+        "EQUITY": "NEUTRAL",
+        "USOIL": "NEUTRAL"
+      },
+      "44": {
+        "BTCUSD": "MIXED",
+        "EQUITY": "MIXED"
+      },
+      "28": {
+        "XAUUSD": "NEUTRAL",
+        "XAGUSD": "NEUTRAL",
+        "BTCUSD": "NEUTRAL",
+        "EQUITY": "NEUTRAL",
+        "USOIL": "NEUTRAL"
+      },
+      "49": {
+        "XAUUSD": "NEUTRAL",
+        "XAGUSD": "MIXED",
+        "BTCUSD": "MIXED",
+        "EQUITY": "BEARISH",
+        "USOIL": "NEUTRAL"
+      },
+      "32": {
+        "XAUUSD": "MIXED",
+        "XAGUSD": "MIXED",
+        "BTCUSD": "MIXED",
+        "EQUITY": "MIXED",
+        "USOIL": "NEUTRAL"
+      },
+      "7": {},
+      "9": {
+        "XAUUSD": "NEUTRAL",
+        "XAGUSD": "MIXED",
+        "BTCUSD": "MIXED",
+        "EQUITY": "BEARISH",
+        "USOIL": "NEUTRAL"
+      },
+      "76": {
+        "XAUUSD": "MIXED",
+        "XAGUSD": "MIXED",
+        "BTCUSD": "MIXED",
+        "EQUITY": "MIXED",
+        "USOIL": "NEUTRAL"
+      },
+      "93": {
+        "XAUUSD": "MIXED",
+        "XAGUSD": "MIXED",
+        "BTCUSD": "MIXED",
+        "EQUITY": "MIXED",
+        "USOIL": "NEUTRAL"
+      },
+      "12": {},
+      "67": {
+        "XAGUSD": "NEUTRAL"
+      },
+      "27": {
+        "XAUUSD": "MIXED",
+        "XAGUSD": "MIXED",
+        "BTCUSD": "MIXED",
+        "EQUITY": "MIXED"
+      },
+      "85": {
+        "XAUUSD": "MIXED",
+        "XAGUSD": "MIXED",
+        "BTCUSD": "MIXED",
+        "EQUITY": "MIXED",
+        "USOIL": "NEUTRAL"
+      },
+      "74": {
+        "XAUUSD": "MIXED",
+        "XAGUSD": "MIXED",
+        "BTCUSD": "MIXED",
+        "EQUITY": "MIXED",
+        "USOIL": "NEUTRAL"
+      },
+      "13": {
+        "XAUUSD": "MIXED",
+        "XAGUSD": "MIXED",
+        "BTCUSD": "MIXED",
+        "EQUITY": "MIXED",
+        "USOIL": "NEUTRAL"
+      },
+      "61": {
+        "XAUUSD": "BEARISH",
+        "BTCUSD": "BEARISH",
+        "EQUITY": "BEARISH"
+      },
+      "1": {},
+      "66": {
+        "XAUUSD": "NEUTRAL",
+        "XAGUSD": "MIXED",
+        "BTCUSD": "NEUTRAL",
+        "EQUITY": "BEARISH",
+        "USOIL": "NEUTRAL"
+      },
+      "95": {
+        "BTCUSD": "BULLISH",
+        "EQUITY": "NEUTRAL"
+      },
+      "45": {
+        "BTCUSD": "MIXED",
+        "EQUITY": "BEARISH"
+      },
+      "96": {
+        "BTCUSD": "MIXED"
+      },
+      "100": {
+        "XAUUSD": "NEUTRAL",
+        "XAGUSD": "NEUTRAL",
+        "BTCUSD": "NEUTRAL",
+        "EQUITY": "BEARISH",
+        "USOIL": "NEUTRAL"
+      }
+    }
+  },
+  "hidden": {
+    "total_ok": 17,
+    "total_n": 29,
+    "accuracy": 0.5862,
+    "asset_tagging_accuracy": 0.6667,
+    "per_asset": {
+      "BTCUSD": {
+        "ok": 1,
+        "total": 3
+      },
+      "EQUITY": {
+        "ok": 1,
+        "total": 5
+      },
+      "NONE": {
+        "ok": 10,
+        "total": 11
+      },
+      "USOIL": {
+        "ok": 2,
+        "total": 4
+      },
+      "XAGUSD": {
+        "ok": 1,
+        "total": 1
+      },
+      "XAUUSD": {
+        "ok": 2,
+        "total": 5
+      }
+    },
+    "causes": {
+      "USOIL: pred=NEUTRAL gold=BEARISH": 1,
+      "EQUITY: pred=MIXED gold=NEUTRAL": 1,
+      "XAUUSD: pred=NONE gold=NEUTRAL": 1,
+      "XAUUSD: pred=MIXED gold=NEUTRAL": 1,
+      "EQUITY: pred=MIXED gold=BULLISH": 1,
+      "BTCUSD: pred=MIXED gold=NEUTRAL": 1,
+      "XAUUSD: pred=NONE gold=BULLISH": 1,
+      "USOIL: pred=NONE gold=BULLISH": 1,
+      "EQUITY: pred=NONE gold=BEARISH": 1,
+      "BTCUSD: pred=NONE gold=NEUTRAL": 1,
+      "false_signal_on_none": 1,
+      "EQUITY: pred=NONE gold=NEUTRAL": 1
+    },
+    "predictions": {
+      "34": {
+        "XAUUSD": "BEARISH",
+        "XAGUSD": "BEARISH",
+        "BTCUSD": "BEARISH",
+        "EQUITY": "BEARISH",
+        "USOIL": "NEUTRAL"
+      },
+      "42": {
+        "XAUUSD": "NEUTRAL",
+        "XAGUSD": "NEUTRAL",
+        "BTCUSD": "MIXED",
+        "EQUITY": "MIXED",
+        "USOIL": "NEUTRAL"
+      },
+      "54": {},
+      "50": {
+        "XAUUSD": "MIXED",
+        "XAGUSD": "NEUTRAL",
+        "BTCUSD": "MIXED",
+        "USOIL": "NEUTRAL"
+      },
+      "56": {
+        "XAUUSD": "MIXED",
+        "XAGUSD": "MIXED",
+        "BTCUSD": "MIXED",
+        "EQUITY": "MIXED",
+        "USOIL": "NEUTRAL"
+      },
+      "15": {
+        "XAUUSD": "MIXED",
+        "XAGUSD": "MIXED",
+        "BTCUSD": "MIXED",
+        "EQUITY": "MIXED",
+        "USOIL": "NEUTRAL"
+      },
+      "98": {
+        "XAUUSD": "MIXED",
+        "XAGUSD": "MIXED",
+        "BTCUSD": "MIXED",
+        "EQUITY": "MIXED",
+        "USOIL": "NEUTRAL"
+      },
+      "87": {
+        "XAUUSD": "MIXED",
+        "XAGUSD": "MIXED",
+        "BTCUSD": "MIXED",
+        "EQUITY": "MIXED",
+        "USOIL": "NEUTRAL"
+      },
+      "83": {
+        "XAUUSD": "NEUTRAL",
+        "XAGUSD": "MIXED",
+        "BTCUSD": "MIXED",
+        "EQUITY": "BEARISH",
+        "USOIL": "NEUTRAL"
+      },
+      "37": {},
+      "35": {},
+      "90": {
+        "XAUUSD": "MIXED",
+        "XAGUSD": "MIXED",
+        "BTCUSD": "MIXED",
+        "EQUITY": "MIXED",
+        "USOIL": "NEUTRAL"
+      },
+      "99": {
+        "XAUUSD": "MIXED",
+        "XAGUSD": "MIXED",
+        "BTCUSD": "MIXED",
+        "EQUITY": "MIXED",
+        "USOIL": "NEUTRAL"
+      },
+      "6": {
+        "BTCUSD": "MIXED",
+        "EQUITY": "MIXED"
+      },
+      "69": {
+        "BTCUSD": "BEARISH"
+      },
+      "14": {
+        "XAUUSD": "BEARISH",
+        "XAGUSD": "BEARISH",
+        "BTCUSD": "BEARISH",
+        "EQUITY": "BEARISH",
+        "USOIL": "NEUTRAL"
+      },
+      "88": {},
+      "16": {},
+      "20": {
+        "XAUUSD": "MIXED",
+        "XAGUSD": "MIXED",
+        "BTCUSD": "MIXED",
+        "EQUITY": "MIXED",
+        "USOIL": "NEUTRAL"
+      },
+      "36": {},
+      "39": {},
+      "43": {
+        "XAUUSD": "BULLISH",
+        "XAGUSD": "NEUTRAL",
+        "USOIL": "NEUTRAL"
+      },
+      "5": {
+        "XAUUSD": "NEUTRAL",
+        "XAGUSD": "NEUTRAL",
+        "USOIL": "NEUTRAL"
+      },
+      "17": {}
+    }
+  }
+}
