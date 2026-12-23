@@ -979,6 +979,8 @@ def health():
 
 # Stale-while-revalidate dashboard response cache: requests always return the
 # last good copy instantly (<1ms) while at most one background thread rebuilds.
+import threading
+
 _DASHBOARD_CACHE: tuple[float, str | None] = (0.0, None)
 _DASHBOARD_CACHE_TTL: float = 15.0  # seconds
 _DASHBOARD_REFRESH_LOCK = threading.Lock()
