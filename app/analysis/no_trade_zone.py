@@ -33,7 +33,7 @@ _RULES: tuple[tuple[str, tuple[str, ...], str], ...] = (
     (r"\b(?:nonfarm|non-farm|nfp|payrolls?|jobless claims|unemployment rate)\b",
      ("Gold", "Silver", "Bitcoin", "Equities", "Oil (may move)"),
      "Labor strength shifts Fed expectations"),
-    (r"\b(?:eia.*crude|crude.*inventor|crude oil stocks)\b",
+    (r"\b(?:eia.*crude|crude\s+(?:oil\s+)?(?:inventor(?:y|ies)|stocks?))\b",
      ("Oil",),
      "Direct weekly US crude supply shock"),
     (r"\b(?:opec\+?)\b",
@@ -57,9 +57,14 @@ def _aware_utc(dt: datetime | None) -> datetime | None:
     return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
 
 
+_FORCED_OIL_BANNER_RE = re.compile(
+    r"\b(?:eia\b.*\bcrude|crude\s+(?:oil\s+)?(?:inventor(?:y|ies)|stocks?)|api\s+weekly\s+crude|opec\+?)\b",
+    re.IGNORECASE,
+)
+
+
 def is_eia_crude_inventory(title: str) -> bool:
-    t = (title or "").lower()
-    return bool(re.search(r"\beia\b.*\bcrude\b|\bcrude\s+(?:oil\s+)?(?:inventor|stocks)\b", t))
+    return bool(_FORCED_OIL_BANNER_RE.search(title or ""))
 
 
 def is_tracked_high_impact(event: Any) -> bool:

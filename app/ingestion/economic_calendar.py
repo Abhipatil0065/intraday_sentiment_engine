@@ -177,10 +177,15 @@ def _parse_feed(body: str) -> list[CalendarEvent]:
 
     seen: set[str] = set()
     events: list[CalendarEvent] = []
+    banner_oil: list[CalendarEvent] = []
+    from app.analysis.no_trade_zone import is_eia_crude_inventory
     for row in rows:
         event = _normalise(row)
         if event is None:
             continue
+        # Keep Low-impact forced oil events (EIA/Crude/API/OPEC) for banner display only.
+        if is_eia_crude_inventory(event.title):
+            banner_oil.append(event)
         # Keep only events we can actually reason about, at or above the
         # configured importance floor. Low prints are noise for these assets.
         if classify_event(event) is None:
@@ -191,7 +196,17 @@ def _parse_feed(body: str) -> list[CalendarEvent]:
             continue
         seen.add(event.event_key)
         events.append(event)
+    global _BANNER_OIL_EVENTS
+    _BANNER_OIL_EVENTS = banner_oil
     return events
+
+
+_BANNER_OIL_EVENTS: list[CalendarEvent] = []
+
+
+def get_banner_oil_events() -> list[CalendarEvent]:
+    """Read-only copy of Low-impact oil events kept strictly for the NO-TRADE ZONE banner."""
+    return list(_BANNER_OIL_EVENTS)
 
 
 async def fetch_calendar() -> tuple[list[CalendarEvent], list[str]]:
