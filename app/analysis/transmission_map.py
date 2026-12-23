@@ -789,6 +789,7 @@ EVENT_SIGNALS: tuple[tuple[EventType, tuple[str, ...], tuple[str, ...]], ...] = 
       "raises oil production", "raises crude output", "production target",
       "output target", "gluts", "ramping output",
       "raise crude oil output", "raise oil output", "inventories build",
+      "boost crude oil output", "boost oil output", "raises oil output", "increase crude production",
       "demand growth forecast cut", "oil demand growth cut"), ()),
     # ---- Item 2: S&P 500's OWN mechanisms. Ordered BEFORE RISK_ON/RISK_OFF so
     # an earnings headline is not swallowed by the generic risk-sentiment read.

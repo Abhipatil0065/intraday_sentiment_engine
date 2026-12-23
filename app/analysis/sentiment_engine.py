@@ -1203,6 +1203,46 @@ def _conflict_duplicate_ids(
     return dup_ids
 
 
+def _etf_flow_duplicate_ids(
+    signals: Sequence[WeightedSignal],
+    now: datetime | None,
+    excluded: set[int],
+) -> set[int]:
+    """Collapse same-day, same-direction ETF-flow headlines for BTC and GOLD into one vote."""
+    best_by_day: dict[tuple, tuple[float, datetime, int]] = {}
+    dup_ids: set[int] = set()
+    for s in signals:
+        if id(s) in excluded or not _passes_impact_gate(s):
+            continue
+        if s.asset not in (Asset.BITCOIN, Asset.GOLD):
+            continue
+        if s.direction not in (Direction.BULLISH, Direction.BEARISH):
+            continue
+        title_low = (s.title or "").lower()
+        if "mixed" in title_low:
+            continue
+        is_etf_flow = (
+            s.category in (NewsCategory.BITCOIN_ETF_FLOWS, NewsCategory.ETF_FLOWS)
+            or ("etf" in title_low and ("inflow" in title_low or "outflow" in title_low))
+        )
+        has_flow_figure = bool(re.search(r"\$\d|\d+\s*[mbk]\b|\b(?:million|billion|continue)\b", title_low))
+        if not is_etf_flow or not has_flow_figure or s.published_at is None:
+            continue
+        dt = _ensure_aware(s.published_at)
+        key = (s.asset, dt.date(), s.direction)
+        w = _signal_weight(s, now)
+        rank = (w, dt, id(s))
+        prev = best_by_day.get(key)
+        if prev is None:
+            best_by_day[key] = rank
+        elif (rank[0], rank[1]) > (prev[0], prev[1]):
+            dup_ids.add(prev[2])
+            best_by_day[key] = rank
+        else:
+            dup_ids.add(id(s))
+    return dup_ids
+
+
 def _aggregate(signals: Sequence[WeightedSignal],
                now: datetime | None = None) -> dict:
     """Shared weighted-sum core. Returns raw totals and per-side items."""
@@ -1218,9 +1258,10 @@ def _aggregate(signals: Sequence[WeightedSignal],
     superseded = _superseded_signal_ids(signals)
     rumour_dups = _rumour_duplicate_ids(signals, now, superseded)
     conflict_dups = _conflict_duplicate_ids(signals, now, superseded | rumour_dups)
+    etf_dups = _etf_flow_duplicate_ids(signals, now, superseded | rumour_dups | conflict_dups)
 
     for s in signals:
-        if id(s) in superseded or id(s) in rumour_dups or id(s) in conflict_dups:
+        if id(s) in superseded or id(s) in rumour_dups or id(s) in conflict_dups or id(s) in etf_dups:
             s.recency = 0.0
             s.final_weight = 0.0
             s.magnitude = 0.0

@@ -732,6 +732,16 @@ def heuristic_analyze(title: str, body: str = "",
                     impact.direction = Direction.NEUTRAL
                     impact.strength = ImpactStrength.LOW
 
+    # Supply obstacle / long-horizon guard: no OIL_SUPPLY_GLUT on future repair/rebuilding wording.
+    if _re.search(
+        r"\b(?:repairing|rebuilding|mammoth task|face\b.*\btask|struggl(?:e|es|ing) to boost|202[7-9]|203\d)\b",
+        _title_low,
+    ) and not _re.search(r"\b(?:opec\+?\s+(?:to\s+)?(?:boost|raise|increase)|saudi\s+(?:raises?|boosts?|increases?))\b", _title_low):
+        oil = next((a for a in result.assets if a.asset is Asset.OIL), None)
+        if oil is not None and oil.direction is Direction.BEARISH:
+            oil.direction = Direction.NEUTRAL
+            oil.strength = ImpactStrength.LOW
+
     # Strict final allowlist gate (heuristic only; LLM path untouched).
     _ASSET_DIRECT = {
         Asset.GOLD: r"\b(?:gold|xau|bullion|gld)\b",
