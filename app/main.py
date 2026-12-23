@@ -977,27 +977,63 @@ def health():
     )
 
 
-# Simple dashboard response cache (TTL) so repeated polls within a few
-# seconds don't rebuild or re-serialise the full payload.
+# Stale-while-revalidate dashboard response cache: requests always return the
+# last good copy instantly (<1ms) while at most one background thread rebuilds.
 _DASHBOARD_CACHE: tuple[float, str | None] = (0.0, None)
-_DASHBOARD_CACHE_TTL: float = 5.0  # seconds
+_DASHBOARD_CACHE_TTL: float = 15.0  # seconds
+_DASHBOARD_REFRESH_LOCK = threading.Lock()
+_DASHBOARD_REFRESHING: bool = False
+
+
+def _rebuild_dashboard_cache() -> None:
+    global _DASHBOARD_CACHE, _DASHBOARD_REFRESHING
+    try:
+        import json as _json
+        from fastapi.encoders import jsonable_encoder
+        with session_scope() as session:
+            payload = build_payload(session)
+        body = _json.dumps(jsonable_encoder(payload))
+        _DASHBOARD_CACHE = (_time.monotonic(), body)
+    except Exception:  # noqa: BLE001
+        log.exception("Background dashboard cache refresh failed; keeping last good copy")
+    finally:
+        with _DASHBOARD_REFRESH_LOCK:
+            _DASHBOARD_REFRESHING = False
+
+
+def _trigger_dashboard_refresh() -> None:
+    global _DASHBOARD_REFRESHING
+    with _DASHBOARD_REFRESH_LOCK:
+        if _DASHBOARD_REFRESHING:
+            return
+        _DASHBOARD_REFRESHING = True
+    threading.Thread(target=_rebuild_dashboard_cache, daemon=True, name="dashboard-cache").start()
 
 
 @app.get("/api/dashboard")
 def dashboard():
-    """Full dashboard payload consumed by both UIs."""
-    global _DASHBOARD_CACHE
+    """Full dashboard payload consumed by both UIs (stale-while-revalidate)."""
     now = _time.monotonic()
     cached_at, cached = _DASHBOARD_CACHE
-    if cached is not None and now - cached_at < _DASHBOARD_CACHE_TTL:
-        return Response(content=cached, media_type="application/json")
-    with session_scope() as session:
-        payload = build_payload(session)
-    from fastapi.encoders import jsonable_encoder
-    import json as _json
-    body = _json.dumps(jsonable_encoder(payload))
-    _DASHBOARD_CACHE = (now, body)
-    return Response(content=body, media_type="application/json")
+    if cached is not None:
+        age = max(0.0, now - cached_at)
+        if age >= _DASHBOARD_CACHE_TTL:
+            _trigger_dashboard_refresh()
+        return Response(
+            content=cached,
+            media_type="application/json",
+            headers={"X-Data-Age-Seconds": f"{age:.1f}"},
+        )
+    # Cold start: build once synchronously and cache.
+    _rebuild_dashboard_cache()
+    cached_at, cached = _DASHBOARD_CACHE
+    if cached is not None:
+        return Response(
+            content=cached,
+            media_type="application/json",
+            headers={"X-Data-Age-Seconds": "0.0"},
+        )
+    return JSONResponse({"error": "dashboard cache unavailable"}, status_code=503)
 
 
 @app.get("/api/financialjuice/sessions")
