@@ -67,3 +67,12 @@ def test_stale_or_empty_calendar_shows_warning():
     z_old = build_no_trade_zone([ev], now_utc=now, calendar_updated_utc=now - timedelta(minutes=45))
     assert z_old["calendar_stale"] is True
     assert "unavailable" in z_old["warning"].lower()
+
+
+def test_real_crude_oil_inventories_low_impact_fires_for_oil():
+    rel = datetime(2026, 12, 30, 15, 30, tzinfo=timezone.utc)
+    for title in ("Crude Oil Inventories", "API Weekly Crude Oil Stock", "OPEC+ JMMC Meeting"):
+        ev = _ev(title, rel, impact="Low")
+        z = build_no_trade_zone([ev], now_utc=rel - timedelta(minutes=3), calendar_updated_utc=rel - timedelta(minutes=5))
+        assert z["active"] is True, title
+        assert z["events"][0]["affected_assets"] == ["Oil"]
