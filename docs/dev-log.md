@@ -1,0 +1,1 @@
+- 2026-12-23: verified gh auth, branch, email, and date pre-checks; added docs/dev-log.md as today's dev-log entry, committing only this new file
