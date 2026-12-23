@@ -33,7 +33,7 @@ _RULES: tuple[tuple[str, tuple[str, ...], str], ...] = (
     (r"\b(?:nonfarm|non-farm|nfp|payrolls?|jobless claims|unemployment rate)\b",
      ("Gold", "Silver", "Bitcoin", "Equities", "Oil (may move)"),
      "Labor strength shifts Fed expectations"),
-    (r"\b(?:eia.*crude|crude.*inventor|crude oil stocks)\b",
+    (r"\b(?:eia.*crude|crude\s+(?:oil\s+)?(?:inventor(?:y|ies)|stocks?))\b",
      ("Oil",),
      "Direct weekly US crude supply shock"),
     (r"\b(?:opec\+?)\b",
