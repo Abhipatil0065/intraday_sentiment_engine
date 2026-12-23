@@ -27,3 +27,5 @@ Issues observed while wrapping up Phase A.2 and adding Oil (`USOIL`). Left unfix
 - "chip" and "restrictions" keyword false matches for Silver and Bitcoin outside export-control headlines.
 
 - LLM prompt: cap secondary geopolitical spillover weight on commodity-specific attacks and label "mixed inflows" recaps as MIXED.
+
+- "await / assess ahead of data" headlines still need a fix with a cause-aware rule.

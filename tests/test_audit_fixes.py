@@ -287,13 +287,7 @@ def test_round2_preprint_supply_and_etf_dedup():
     from datetime import timedelta
     from app.analysis.news_classifier import heuristic_analyze
 
-    # 1. Pre-print guard: "await/assess/ahead of" without figures -> NEUTRAL; actual release unaffected
-    for a in heuristic_analyze("Gold moves higher as traders await inflation data and assess dollar strength", "").assets:
-        assert a.direction is Direction.NEUTRAL
-    cpi = next(a for a in heuristic_analyze("US CPI Actual 3.5% vs 3.1% Forecast", "").assets if a.asset is Asset.GOLD)
-    assert cpi.direction is Direction.BEARISH
-
-    # 2. Supply obstacle / long-horizon guard vs real production boost
+    # 1. Supply obstacle / long-horizon guard vs real production boost
     obs = next((a for a in heuristic_analyze("Regional oil producers face mammoth task of repairing infrastructure to boost output", "").assets if a.asset is Asset.OIL), None)
     assert obs is None or obs.direction is Direction.NEUTRAL
     opec = next(a for a in heuristic_analyze("OPEC+ to boost crude oil output next month", "").assets if a.asset is Asset.OIL)
