@@ -202,6 +202,8 @@ def _parse_feed(body: str) -> list[CalendarEvent]:
     return events
 
 
+from pathlib import Path
+
 _BANNER_OIL_EVENTS: list[CalendarEvent] = []
 _BANNER_OIL_CACHE_PATH = Path("data") / "banner_oil_cache.json"
 
