@@ -1026,16 +1026,13 @@ def dashboard():
             media_type="application/json",
             headers={"X-Data-Age-Seconds": f"{age:.1f}"},
         )
-    # Cold start: build once synchronously and cache.
-    _rebuild_dashboard_cache()
-    cached_at, cached = _DASHBOARD_CACHE
-    if cached is not None:
-        return Response(
-            content=cached,
-            media_type="application/json",
-            headers={"X-Data-Age-Seconds": "0.0"},
-        )
-    return JSONResponse({"error": "dashboard cache unavailable"}, status_code=503)
+    # Cold start: kick off background build and return clear warming-up state.
+    _trigger_dashboard_refresh()
+    return JSONResponse(
+        {"status": "warming_up", "message": "Dashboard is warming up; please retry in a few seconds."},
+        status_code=202,
+        headers={"X-Data-Age-Seconds": "-1"},
+    )
 
 
 @app.get("/api/financialjuice/sessions")
