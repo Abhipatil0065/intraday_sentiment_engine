@@ -76,3 +76,23 @@ def test_real_crude_oil_inventories_low_impact_fires_for_oil():
         z = build_no_trade_zone([ev], now_utc=rel - timedelta(minutes=3), calendar_updated_utc=rel - timedelta(minutes=5))
         assert z["active"] is True, title
         assert z["events"][0]["affected_assets"] == ["Oil"]
+
+
+def test_raw_feed_low_eia_reaches_banner_not_scoring_list():
+    from app.ingestion import economic_calendar as ec
+
+    rel = datetime(2026, 12, 30, 15, 30, tzinfo=timezone.utc)
+    raw = [{
+        "title": "Crude Oil Inventories",
+        "country": "USD",
+        "date": rel.isoformat(),
+        "impact": "Low",
+    }]
+    scoring_events = ec._parse_feed(raw)
+    banner_events = ec.get_banner_oil_events()
+    # Must NOT enter the scoring list, MUST reach banner list and fire NO-TRADE ZONE.
+    assert scoring_events == []
+    assert any(e.title == "Crude Oil Inventories" for e in banner_events)
+    z = build_no_trade_zone(banner_events, now_utc=rel - timedelta(minutes=3), calendar_updated_utc=rel - timedelta(minutes=5))
+    assert z["active"] is True
+    assert z["events"][0]["affected_assets"] == ["Oil"]
