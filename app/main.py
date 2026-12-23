@@ -994,7 +994,7 @@ def _rebuild_dashboard_cache() -> None:
         from fastapi.encoders import jsonable_encoder
         with session_scope() as session:
             payload = build_payload(session)
-        body = _json.dumps(jsonable_encoder(payload))
+            body = _json.dumps(jsonable_encoder(payload))
         _DASHBOARD_CACHE = (_time.monotonic(), body)
     except Exception:  # noqa: BLE001
         log.exception("Background dashboard cache refresh failed; keeping last good copy")
