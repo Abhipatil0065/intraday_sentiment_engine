@@ -198,10 +198,72 @@ def _parse_feed(body: str) -> list[CalendarEvent]:
         events.append(event)
     global _BANNER_OIL_EVENTS
     _BANNER_OIL_EVENTS = banner_oil
+    _save_banner_oil_cache(banner_oil)
     return events
 
 
+from pathlib import Path
+
 _BANNER_OIL_EVENTS: list[CalendarEvent] = []
+_BANNER_OIL_CACHE_PATH = Path("data") / "banner_oil_cache.json"
+
+
+def _save_banner_oil_cache(events: list[CalendarEvent]) -> None:
+    try:
+        import json as _json
+        _BANNER_OIL_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "saved_at_utc": datetime.now(timezone.utc).isoformat(),
+            "events": [
+                {
+                    "title": e.title,
+                    "country": e.country,
+                    "when_utc": e.when_utc.isoformat(),
+                    "impact": e.impact,
+                    "provider": e.provider,
+                }
+                for e in events
+            ],
+        }
+        _BANNER_OIL_CACHE_PATH.write_text(_json.dumps(payload), encoding="utf-8")
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def load_banner_calendar_cache() -> tuple[list[CalendarEvent], datetime | None]:
+    """Read-only preload of saved calendar + banner oil caches for cold-start banner only."""
+    import json as _json
+    out: list[CalendarEvent] = []
+    latest_dt: datetime | None = None
+    for path in (Path("data") / "calendar_cache.json", _BANNER_OIL_CACHE_PATH):
+        if not path.exists():
+            continue
+        try:
+            raw = _json.loads(path.read_text(encoding="utf-8"))
+            saved_s = raw.get("saved_at_utc")
+            if saved_s:
+                sdt = datetime.fromisoformat(str(saved_s).replace("Z", "+00:00"))
+                if sdt.tzinfo is None:
+                    sdt = sdt.replace(tzinfo=timezone.utc)
+                if latest_dt is None or sdt > latest_dt:
+                    latest_dt = sdt
+            for e in (raw.get("events") or []):
+                w = e.get("when_utc") or e.get("date")
+                if not w:
+                    continue
+                wdt = datetime.fromisoformat(str(w).replace("Z", "+00:00"))
+                if wdt.tzinfo is None:
+                    wdt = wdt.replace(tzinfo=timezone.utc)
+                out.append(CalendarEvent(
+                    title=str(e.get("title") or ""),
+                    country=str(e.get("country") or "USD"),
+                    when_utc=wdt,
+                    impact=str(e.get("impact") or "Medium"),
+                    provider=str(e.get("provider") or "forexfactory"),
+                ))
+        except Exception:  # noqa: BLE001
+            continue
+    return out, latest_dt
 
 
 def get_banner_oil_events() -> list[CalendarEvent]:

@@ -887,10 +887,20 @@ def build_payload(session) -> dict:
             "per_source": health_metrics.get("per_source", {}),
         },
         "catchup": __import__("app.services.catchup", fromlist=["get_last_catchup"]).get_last_catchup(),
-        "no_trade_zone": __import__("app.analysis.no_trade_zone", fromlist=["build_no_trade_zone"]).build_no_trade_zone(
-            list(getattr(pipeline, "_calendar_events", []) or [])
-            + __import__("app.ingestion.economic_calendar", fromlist=["get_banner_oil_events"]).get_banner_oil_events(),
-            calendar_updated_utc=getattr(pipeline, "_last_update", None),
+        "no_trade_zone": (
+            lambda _ec, _ntz: (
+                _ntz.build_no_trade_zone(
+                    list(pipeline._calendar_events) + _ec.get_banner_oil_events(),
+                    calendar_updated_utc=getattr(pipeline, "_last_update", None),
+                )
+                if getattr(pipeline, "_calendar_events", None)
+                else (lambda _ev, _ts: _ntz.build_no_trade_zone(
+                    _ev, calendar_updated_utc=_ts, from_cache=True
+                ))(*_ec.load_banner_calendar_cache())
+            )
+        )(
+            __import__("app.ingestion.economic_calendar", fromlist=["get_banner_oil_events", "load_banner_calendar_cache"]),
+            __import__("app.analysis.no_trade_zone", fromlist=["build_no_trade_zone"]),
         ),
         "disclaimer": (
             "NEWS-BASED INTRADAY SENTIMENT. Not a price prediction, not a "
