@@ -599,6 +599,8 @@
     <span class="ts" id="tsLastUpdated">Last Updated: n/a</span>
   </div>
 </header>
+<div id="no-trade-banner" style="display:none;background:#991b1b;color:#fff;padding:10px 14px;font-weight:700;font-size:13px;border-bottom:2px solid #ef4444;"></div>
+<div id="next-release-line" style="display:none;padding:4px 14px;font-size:11px;opacity:.85;border-bottom:1px solid rgba(255,255,255,.08);"></div>
 <main>
   <div id="prepStrip"></div>
   <div id="regime"></div>
@@ -1503,6 +1505,9 @@ function render(d){
   renderFeed(FEED.items);
   document.getElementById('disclaimer').textContent=d.disclaimer||'';
   const cl=document.getElementById('catchup-line');if(cl){if(d.catchup&&d.catchup.dashboard_line){cl.textContent=d.catchup.dashboard_line;cl.style.display='block';cl.style.color=d.catchup.history_gap_warning?'#f59e0b':'';}else{cl.style.display='none';}}
+  const ntz=d.no_trade_zone;const nb=document.getElementById('no-trade-banner');const nr=document.getElementById('next-release-line');
+  if(nb&&ntz){if(ntz.active&&ntz.banner){nb.textContent=ntz.banner+' — '+(ntz.events||[]).map(e=>e.title+': '+e.affected_assets.join(', ')+' ('+e.reason+')').join(' | ');nb.style.display='block';}else if(ntz.warning){nb.textContent=ntz.warning+' ('+(ntz.calendar_age_label||'')+')';nb.style.display='block';}else{nb.style.display='none';}}
+  if(nr&&ntz){if(ntz.next_release&&ntz.next_release.line){nr.textContent=ntz.next_release.line+' · '+(ntz.calendar_source||'')+' · '+(ntz.calendar_age_label||'');nr.style.display='block';}else{nr.style.display='none';}}
 }
 async function load(){
   try{
