@@ -88,7 +88,8 @@ def test_raw_feed_low_eia_reaches_banner_not_scoring_list():
         "date": rel.isoformat(),
         "impact": "Low",
     }]
-    scoring_events = ec._parse_feed(raw)
+    import json
+    scoring_events = ec._parse_feed(json.dumps(raw))
     banner_events = ec.get_banner_oil_events()
     # Must NOT enter the scoring list, MUST reach banner list and fire NO-TRADE ZONE.
     assert scoring_events == []
