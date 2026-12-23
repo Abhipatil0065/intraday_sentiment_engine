@@ -887,6 +887,10 @@ def build_payload(session) -> dict:
             "per_source": health_metrics.get("per_source", {}),
         },
         "catchup": __import__("app.services.catchup", fromlist=["get_last_catchup"]).get_last_catchup(),
+        "no_trade_zone": __import__("app.analysis.no_trade_zone", fromlist=["build_no_trade_zone"]).build_no_trade_zone(
+            getattr(pipeline, "_calendar_events", []) or [],
+            calendar_updated_utc=getattr(pipeline, "_last_update", None),
+        ),
         "disclaimer": (
             "NEWS-BASED INTRADAY SENTIMENT. Not a price prediction, not a "
             "trading signal, and not financial advice."
