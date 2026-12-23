@@ -108,6 +108,7 @@ def build_no_trade_zone(
     now_utc: datetime | None = None,
     calendar_updated_utc: datetime | None = None,
     calendar_source: str = "forexfactory",
+    from_cache: bool = False,
     default_before_min: int = DEFAULT_BEFORE_MIN,
     default_after_min: int = DEFAULT_AFTER_MIN,
 ) -> dict[str, Any]:
@@ -116,12 +117,13 @@ def build_no_trade_zone(
     age_min = (now - updated).total_seconds() / 60.0 if updated is not None else None
     stale = (len(events) == 0) or (age_min is not None and age_min > CALENDAR_STALE_MINUTES)
 
+    prefix = "Calendar from cache, updated" if from_cache else "Calendar updated"
     if age_min is None:
         age_label = "Calendar age unknown"
     elif age_min < 1.0:
-        age_label = "Calendar updated <1m ago"
+        age_label = f"{prefix} <1m ago"
     else:
-        age_label = f"Calendar updated {int(round(age_min))}m ago"
+        age_label = f"{prefix} {int(round(age_min))}m ago"
 
     active: list[dict[str, Any]] = []
     upcoming: list[tuple[datetime, Any]] = []

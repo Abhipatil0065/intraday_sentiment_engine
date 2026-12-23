@@ -97,3 +97,16 @@ def test_raw_feed_low_eia_reaches_banner_not_scoring_list():
     z = build_no_trade_zone(banner_events, now_utc=rel - timedelta(minutes=3), calendar_updated_utc=rel - timedelta(minutes=5))
     assert z["active"] is True
     assert z["events"][0]["affected_assets"] == ["Oil"]
+
+
+def test_cold_start_cache_preload_shows_banner_and_cache_age():
+    now = datetime(2026, 12, 23, 13, 27, tzinfo=timezone.utc)
+    ev = _ev("US CPI y/y", now + timedelta(minutes=3), impact="High")
+    z = build_no_trade_zone(
+        [ev],
+        now_utc=now,
+        calendar_updated_utc=now - timedelta(minutes=12),
+        from_cache=True,
+    )
+    assert z["active"] is True
+    assert "Calendar from cache, updated 12m ago" == z["calendar_age_label"]
