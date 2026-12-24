@@ -1630,3 +1630,143 @@ def index():
             "Expires": "0",
         },
     )
+
+
+def _build_event_payload(session, ev, include_history: bool = False) -> dict:
+    from app.analysis.event_lifecycle import classify_lifecycle, compute_uncertainty, split_sources
+    from app.models.db_models import ArticleEvent, AssetImpact, NewsArticle, NewsEvent
+
+    impacts = (
+        session.query(AssetImpact)
+        .filter(AssetImpact.event_id == ev.id)
+        .all()
+    )
+    art_rows = (
+        session.query(NewsArticle)
+        .join(ArticleEvent, ArticleEvent.article_id == NewsArticle.id)
+        .filter(ArticleEvent.event_id == ev.id)
+        .all()
+    )
+    art_src = {a.id: a.source for a in art_rows}
+    src_dir_pairs = [
+        (art_src.get(i.article_id, ""), i.direction)
+        for i in impacts
+        if i.article_id in art_src
+    ]
+    supporting, contradictory = split_sources(src_dir_pairs)
+    distinct_sources = len({s.lower() for s in (supporting + contradictory)})
+
+    bull_c = sum(1 for i in impacts if i.direction == "BULLISH")
+    bear_c = sum(1 for i in impacts if i.direction == "BEARISH")
+    neut_c = sum(1 for i in impacts if i.direction in ("NEUTRAL", "MIXED"))
+
+    lifecycle = classify_lifecycle(
+        article_count=ev.article_count or len(art_rows) or 1,
+        first_seen_utc=ev.first_seen_utc,
+        last_updated_utc=ev.last_updated_utc,
+        supporting_sources=supporting,
+        contradictory_sources=contradictory,
+        confirmed_by_followup=bool(ev.confirmed_by_followup),
+        is_retracted="retract" in (ev.canonical_headline or "").lower(),
+    )
+    uncertainty = compute_uncertainty(
+        bull_count=bull_c,
+        bear_count=bear_c,
+        neutral_count=neut_c,
+        distinct_sources=distinct_sources,
+    )
+
+    by_asset: dict[str, dict] = {}
+    for i in impacts:
+        cur = by_asset.get(i.asset)
+        if cur is None or (i.final_weight or 0.0) > cur["weight"]:
+            by_asset[i.asset] = {
+                "direction": i.direction,
+                "strength": i.strength,
+                "weight": round(float(i.final_weight or 0.0), 4),
+                "relevance": round(float(i.relevance or 0.0), 3),
+                "reason": i.reason or "",
+                "transmission": i.transmission or "",
+                "event_type": i.event_type,
+                "novelty": i.novelty,
+                "expectation_surprise": i.expectation_surprise,
+                "confidence": i.confidence,
+                "invalidation_condition": i.invalidation_condition,
+            }
+
+    payload = {
+        "event_id": ev.id,
+        "event_key": ev.event_key,
+        "event_title": ev.canonical_headline,
+        "event_description": ev.summary or "",
+        "event_category": ev.category,
+        "event_importance": ev.importance,
+        "verification": ev.verification,
+        "direction": ev.direction,
+        "article_count": ev.article_count,
+        "first_seen_utc": ev.first_seen_utc.isoformat() if ev.first_seen_utc else None,
+        "last_updated_utc": ev.last_updated_utc.isoformat() if ev.last_updated_utc else None,
+        "lifecycle_state": lifecycle,
+        "supporting_sources": supporting,
+        "contradictory_sources": contradictory,
+        "uncertainty": uncertainty,
+        "surprise": {
+            "actual": None,
+            "forecast": None,
+            "previous": None,
+            "revised_previous": None,
+        },
+        "affected_assets": by_asset,
+    }
+
+    if include_history and ev.first_seen_utc is not None:
+        past_events = (
+            session.query(NewsEvent)
+            .filter(
+                NewsEvent.id != ev.id,
+                NewsEvent.category == ev.category,
+                NewsEvent.first_seen_utc < ev.first_seen_utc,
+            )
+            .order_by(NewsEvent.first_seen_utc.desc())
+            .limit(3)
+            .all()
+        )
+        payload["historical_similar_events"] = [
+            {
+                "event_id": p.id,
+                "event_title": p.canonical_headline,
+                "direction": p.direction,
+                "importance": p.importance,
+                "first_seen_utc": p.first_seen_utc.isoformat() if p.first_seen_utc else None,
+            }
+            for p in past_events
+        ]
+    return payload
+
+
+@app.get("/api/events")
+def list_events(limit: int = 25):
+    """Read-only list of recent clustered events with lifecycle & cross-asset matrix."""
+    from app.models.db_models import NewsEvent
+
+    cap = max(1, min(int(limit), 100))
+    with session_scope() as session:
+        rows = (
+            session.query(NewsEvent)
+            .order_by(NewsEvent.last_updated_utc.desc())
+            .limit(cap)
+            .all()
+        )
+        return {"events": [_build_event_payload(session, ev, include_history=False) for ev in rows]}
+
+
+@app.get("/api/events/{event_id}")
+def get_event_detail(event_id: int):
+    """Read-only event detail including past-only historical similar events."""
+    from app.models.db_models import NewsEvent
+
+    with session_scope() as session:
+        ev = session.query(NewsEvent).filter(NewsEvent.id == event_id).first()
+        if ev is None:
+            raise HTTPException(status_code=404, detail="Event not found")
+        return _build_event_payload(session, ev, include_history=True)
