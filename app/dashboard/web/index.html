@@ -1905,5 +1905,138 @@ renderFilters();
 renderJournalTabs();
 load(); connect(); setInterval(load,30000);
 </script>
+<section id="intel-panel" style="margin:18px 16px 28px;padding:14px 16px;background:rgba(22,27,34,0.85);border:1px solid #30363d;border-radius:10px;color:#e6edf3;">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+    <div>
+      <div style="font-size:13px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;">Global Macro Briefing &amp; Cross-Asset Matrix</div>
+      <div id="intel-briefing" style="font-size:12px;color:#8b949e;margin-top:2px;">Loading recent clustered events...</div>
+    </div>
+    <button id="intel-refresh-btn" type="button" onclick="loadIntelEvents()" style="font-size:11px;padding:4px 10px;border-radius:6px;border:1px solid #30363d;background:#21262d;color:#e6edf3;cursor:pointer;">Refresh Events</button>
+  </div>
+  <div style="overflow-x:auto;">
+    <table id="intel-matrix" style="width:100%;border-collapse:collapse;font-size:12px;">
+      <thead>
+        <tr style="border-bottom:1px solid #30363d;color:#8b949e;text-align:left;">
+          <th style="padding:6px 8px;">Event</th>
+          <th style="padding:6px 6px;">Lifecycle</th>
+          <th style="padding:6px 6px;">Gold</th>
+          <th style="padding:6px 6px;">Silver</th>
+          <th style="padding:6px 6px;">BTC</th>
+          <th style="padding:6px 6px;">Oil</th>
+          <th style="padding:6px 6px;">Equity</th>
+          <th style="padding:6px 6px;">Uncertainty*</th>
+        </tr>
+      </thead>
+      <tbody id="intel-matrix-body">
+        <tr><td colspan="8" style="padding:10px 8px;color:#8b949e;">Loading events...</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div style="font-size:10px;color:#6e7681;margin-top:6px;">*Uncertainty is an uncalibrated evidence-conflict score (not a probability of market movement). Click any event row for details.</div>
+</section>
+
+<div id="intel-modal" style="display:none;position:fixed;inset:0;background:rgba(1,4,9,0.75);z-index:9999;align-items:center;justify-content:center;padding:16px;" onclick="if(event.target===this)closeIntelModal()">
+  <div style="max-width:720px;width:100%;max-height:85vh;overflow-y:auto;background:#161b22;border:1px solid #30363d;border-radius:10px;padding:16px 18px;color:#e6edf3;">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:10px;">
+      <div id="intel-modal-title" style="font-size:15px;font-weight:700;">Event Detail</div>
+      <button type="button" onclick="closeIntelModal()" style="border:1px solid #30363d;background:#21262d;color:#e6edf3;border-radius:6px;padding:2px 9px;cursor:pointer;">Close</button>
+    </div>
+    <div id="intel-modal-body" style="font-size:12px;line-height:1.5;color:#c9d1d9;">Loading...</div>
+  </div>
+</div>
+
+<script>
+function _intelEsc(s){
+  return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+function _intelCell(a){
+  if(!a) return '<span style="color:#6e7681;">—</span>';
+  var d=String(a.direction||'NEUTRAL').toUpperCase();
+  var col=d==='BULLISH'?'#3fb950':(d==='BEARISH'?'#f85149':(d==='MIXED'?'#d29922':'#8b949e'));
+  var rel=typeof a.relevance==='number'?' ('+a.relevance.toFixed(2)+')':'';
+  return '<span style="color:'+col+';font-weight:600;">'+_intelEsc(d)+'</span><span style="color:#6e7681;font-size:10px;">'+_intelEsc(rel)+'</span>';
+}
+async function loadIntelEvents(){
+  var body=document.getElementById('intel-matrix-body');
+  var brief=document.getElementById('intel-briefing');
+  if(!body) return;
+  try{
+    var r=await fetch('/api/events?limit=15',{cache:'no-store'});
+    if(!r.ok) throw new Error('HTTP '+r.status);
+    var data=await r.json();
+    var evs=Array.isArray(data.events)?data.events:[];
+    if(!evs.length){
+      if(brief) brief.textContent='No clustered events stored yet.';
+      body.innerHTML='<tr><td colspan="8" style="padding:10px 8px;color:#8b949e;">No events available.</td></tr>';
+      return;
+    }
+    var top=evs[0];
+    if(brief){
+      brief.textContent='Top event: '+String(top.event_title||'Untitled')+' ['+String(top.lifecycle_state||'NEW')+'] · '+evs.length+' recent events loaded.';
+    }
+    body.innerHTML=evs.map(function(ev){
+      var aa=ev.affected_assets||{};
+      var u=ev.uncertainty||{};
+      var uText=(typeof u.score==='number')?(u.level||'—')+' ('+u.score.toFixed(2)+', uncal.)':'—';
+      return '<tr style="border-bottom:1px solid #21262d;cursor:pointer;" onclick="openIntelModal('+Number(ev.event_id)+')">'
+        +'<td style="padding:7px 8px;max-width:300px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">'+_intelEsc(ev.event_title||'Untitled')+'</td>'
+        +'<td style="padding:7px 6px;color:#8b949e;font-size:11px;">'+_intelEsc(ev.lifecycle_state||'—')+'</td>'
+        +'<td style="padding:7px 6px;">'+_intelCell(aa.XAUUSD)+'</td>'
+        +'<td style="padding:7px 6px;">'+_intelCell(aa.XAGUSD)+'</td>'
+        +'<td style="padding:7px 6px;">'+_intelCell(aa.BTCUSD)+'</td>'
+        +'<td style="padding:7px 6px;">'+_intelCell(aa.USOIL)+'</td>'
+        +'<td style="padding:7px 6px;">'+_intelCell(aa.EQUITY)+'</td>'
+        +'<td style="padding:7px 6px;color:#8b949e;font-size:11px;">'+_intelEsc(uText)+'</td>'
+        +'</tr>';
+    }).join('');
+  }catch(err){
+    if(brief) brief.textContent='Event feed unavailable ('+err.message+').';
+    body.innerHTML='<tr><td colspan="8" style="padding:10px 8px;color:#f85149;">Failed to load /api/events.</td></tr>';
+  }
+}
+function closeIntelModal(){
+  var m=document.getElementById('intel-modal');
+  if(m) m.style.display='none';
+}
+async function openIntelModal(eventId){
+  var m=document.getElementById('intel-modal');
+  var t=document.getElementById('intel-modal-title');
+  var b=document.getElementById('intel-modal-body');
+  if(!m||!b) return;
+  m.style.display='flex';
+  if(t) t.textContent='Event #'+eventId;
+  b.innerHTML='Loading event details...';
+  try{
+    var r=await fetch('/api/events/'+encodeURIComponent(eventId),{cache:'no-store'});
+    if(!r.ok) throw new Error('HTTP '+r.status);
+    var ev=await r.json();
+    if(t) t.textContent=ev.event_title||('Event #'+eventId);
+    var s=ev.surprise||{};
+    var u=ev.uncertainty||{};
+    var sup=(ev.supporting_sources||[]).join(', ')||'None';
+    var con=(ev.contradictory_sources||[]).join(', ')||'None';
+    var hist=(ev.historical_similar_events||[]).map(function(h){
+      return '<li>'+_intelEsc(h.event_title)+' ('+_intelEsc(h.direction||'-')+', '+_intelEsc((h.first_seen_utc||'').slice(0,16))+')</li>';
+    }).join('')||'<li>No past similar events recorded.</li>';
+    var assets=Object.keys(ev.affected_assets||{}).map(function(k){
+      var a=ev.affected_assets[k];
+      return '<div style="margin:4px 0;padding:6px 8px;background:#0d1117;border-radius:6px;">'
+        +'<b>'+_intelEsc(k)+'</b>: '+_intelCell(a)
+        +(a.invalidation_condition?'<div style="color:#8b949e;font-size:11px;">Invalidation: '+_intelEsc(a.invalidation_condition)+'</div>':'')
+        +(a.reason?'<div style="color:#c9d1d9;font-size:11px;">'+_intelEsc(a.reason)+'</div>':'')
+        +'</div>';
+    }).join('')||'<div style="color:#8b949e;">No asset impacts recorded.</div>';
+    b.innerHTML='<div style="margin-bottom:8px;color:#8b949e;">Lifecycle: <b>'+_intelEsc(ev.lifecycle_state||'—')+'</b> · First seen: '+_intelEsc(ev.first_seen_utc||'—')+' · Updated: '+_intelEsc(ev.last_updated_utc||'—')+'</div>'
+      +'<div style="margin-bottom:8px;"><b>Uncertainty (uncalibrated):</b> '+_intelEsc(u.level||'—')+' ('+_intelEsc(u.score)+' — not a price-movement probability)</div>'
+      +'<div style="margin-bottom:8px;"><b>Supporting sources:</b> '+_intelEsc(sup)+'<br><b>Contradictory sources:</b> '+_intelEsc(con)+'</div>'
+      +'<div style="margin-bottom:8px;"><b>Economic surprise:</b> actual='+_intelEsc(s.actual??'null')+' forecast='+_intelEsc(s.forecast??'null')+' previous='+_intelEsc(s.previous??'null')+' revised='+_intelEsc(s.revised_previous??'null')+'</div>'
+      +'<div style="margin-bottom:8px;"><b>Asset-specific impacts:</b>'+assets+'</div>'
+      +'<div><b>Historical similar events (past only):</b><ul style="margin:4px 0 0 18px;padding:0;">'+hist+'</ul></div>';
+  }catch(err){
+    b.innerHTML='<span style="color:#f85149;">Failed to load event detail ('+_intelEsc(err.message)+').</span>';
+  }
+}
+loadIntelEvents(); setInterval(loadIntelEvents,60000);
+</script>
 </body>
 </html>
