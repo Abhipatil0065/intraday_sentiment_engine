@@ -442,8 +442,17 @@ def _block(session, asset: str, scope: str,
     _tie_break = (_bias_norm == "NEUTRAL") or abs(float(_display_raw)) < EPS
 
     # --- NEUTRAL display: labels, evidence detail, top headlines each side ---
-    _bull_drivers = snap.bull_drivers or []
-    _bear_drivers = snap.bear_drivers or []
+    _bull_drivers = list(snap.bull_drivers or [])
+    _bear_drivers = list(snap.bear_drivers or [])
+    if asset == "BTCUSD":
+        def _is_inflow(d) -> bool:
+            t = (d.get("title", "") if isinstance(d, dict) else "").lower()
+            return "inflow" in t
+        def _is_outflow(d) -> bool:
+            t = (d.get("title", "") if isinstance(d, dict) else "").lower()
+            return "outflow" in t
+        _bull_drivers.sort(key=lambda d: 0 if _is_inflow(d) else 1)
+        _bear_drivers.sort(key=lambda d: 0 if _is_outflow(d) else 1)
     _bull_heads = [d.get("title", "") for d in _bull_drivers if isinstance(d, dict)][:3]
     _bear_heads = [d.get("title", "") for d in _bear_drivers if isinstance(d, dict)][:3]
     _bull_w = float(snap.bull or 0.0)
@@ -499,8 +508,8 @@ def _block(session, asset: str, scope: str,
         "event_risk": bool(snap.event_risk),
         "event_risk_note": snap.event_risk_note or "",
         "drivers": snap.drivers or [],
-        "bull_drivers": snap.bull_drivers or [],
-        "bear_drivers": snap.bear_drivers or [],
+        "bull_drivers": _bull_drivers,
+        "bear_drivers": _bear_drivers,
         "conflict": snap.conflict,
         # Binary bias: a snapshot with n=0 carried its bias forward from
         # history (or the newest article / DEFAULT_BIAS) instead of news in
