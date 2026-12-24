@@ -305,3 +305,35 @@ def test_round2_preprint_supply_and_etf_dedup():
               category=NewsCategory.BITCOIN_ETF_FLOWS, now=now - timedelta(days=1), cluster_id="e4")
     agg = se._aggregate([e1, e2, e3, e4], now)
     assert agg["used"] == 3  # e1+e2 merged; e3 (opposite) and e4 (prev day) kept
+
+
+def test_deescalation_and_truce_pass_allowlist_gate():
+    from app.analysis.news_classifier import heuristic_analyze
+    from app.models.enums import Asset, Direction
+
+    r1 = heuristic_analyze("Major economies agree to trade truce and tariff pause", "")
+    eq1 = next((a for a in r1.assets if a.asset is Asset.EQUITY), None)
+    assert eq1 is not None and eq1.direction is Direction.BULLISH
+
+    r2 = heuristic_analyze("Warring nations announce ceasefire agreement after peace talks", "")
+    eq2 = next((a for a in r2.assets if a.asset is Asset.EQUITY), None)
+    assert eq2 is not None and eq2.direction is Direction.BULLISH
+
+
+def test_tightened_dir_event_rejects_forecasts_listicles_and_fx_pairs():
+    from app.analysis.news_classifier import heuristic_analyze
+    from app.models.enums import Asset, Direction
+
+    r_list = heuristic_analyze("Top 5 dividend stocks that may collapse this quarter", "")
+    for a in r_list.assets:
+        assert a.direction not in (Direction.BULLISH, Direction.BEARISH)
+
+    r_fx = heuristic_analyze("GBP/USD Elliott Wave forecast: another decline ahead?", "")
+    for a in r_fx.assets:
+        if a.asset in (Asset.GOLD, Asset.SILVER, Asset.BITCOIN):
+            assert a.direction not in (Direction.BULLISH, Direction.BEARISH)
+
+    r_price = heuristic_analyze("Acme Mining Inc perpetual futures stock price today", "")
+    for a in r_price.assets:
+        assert a.direction not in (Direction.BULLISH, Direction.BEARISH)
+
