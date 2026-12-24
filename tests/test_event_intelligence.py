@@ -126,3 +126,22 @@ def test_build_event_payload_past_only_history_and_null_surprise():
         hist_ids = [h["event_id"] for h in payload["historical_similar_events"]]
         assert e_past.id in hist_ids
         assert e_fut.id not in hist_ids  # strictly no look-ahead bias
+
+
+def test_dashboard_cross_asset_matrix_markup():
+    from pathlib import Path
+
+    html = Path("app/dashboard/web/index.html").read_text(encoding="utf-8")
+    for token in (
+        'id="intel-panel"',
+        'id="intel-briefing"',
+        'id="intel-matrix"',
+        'id="intel-modal"',
+        "/api/events?limit=15",
+        "/api/events/",
+        "uncalibrated",
+        "Supporting sources",
+        "Contradictory sources",
+        "Historical similar events",
+    ):
+        assert token in html, f"missing expected UI token: {token}"
