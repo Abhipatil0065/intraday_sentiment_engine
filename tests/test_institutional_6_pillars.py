@@ -80,6 +80,6 @@ def test_event_backtest_no_lookahead(tmp_path):
         w.writerow(["timestamp_utc", "asset", "price"])
         w.writerow([t0.isoformat(), "XAUUSD", "2600.0"])
         w.writerow([(t0 + timedelta(minutes=15)).isoformat(), "XAUUSD", "2610.0"])
-    loaded = _load_prices(str(p))
+    loaded, _dups = _load_prices(str(p))
     assert _price_at_or_after(loaded["XAUUSD"], t0 + timedelta(seconds=60)) == 2610.0
     assert _price_at_or_after(loaded["XAUUSD"], t0 + timedelta(hours=1)) is None
