@@ -46,6 +46,12 @@ class AssetImpactOut(BaseModel):
     reason: str = ""
     transmission: str = ""
     metal_character: str | None = None
+    # Institutional analyst-note fields (optional defaults for backward compatibility)
+    event_type: str | None = None
+    novelty: str | None = None
+    expectation_surprise: str | None = None
+    confidence: float | None = None
+    invalidation_condition: str | None = None
     recency_weight: float = 0.0
     importance_weight: float = 0.0
     final_weight: float = 0.0
