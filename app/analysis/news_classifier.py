@@ -761,6 +761,7 @@ def heuristic_analyze(title: str, body: str = "",
         r"inflation|real yields?|treasury yields?|bond yields?|us dollar|dollar index|dxy|"
         r"dollar|china.*demand|tariff|sanctions|export (?:restrictions?|controls?|curbs?)|chip (?:curbs?|crackdown)|"
         r"trade war|trade (?:truce|deal)|tariff pause|de-?escalation|ceasefire|truce|peace (?:deal|talks)|stimulus|"
+        r"rate cuts?|dovish|easing|liquidity|inflows?|etf approval|beats?|raised guidance|strong data|supply disruption|"
         r"middle east|war|missile|strike|hormuz)\b",
         _title_low,
     ))
