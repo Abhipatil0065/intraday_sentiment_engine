@@ -638,7 +638,7 @@ def heuristic_analyze(title: str, body: str = "",
     # Opinion / outlook / "why is" / price-analysis cap: max LOW, no direction.
     _title_low = (title or "").lower()
     if result.report_kind is not ReportKind.ACTUAL and _re.search(
-        r"\b(?:price analysis|market analysis|technical analysis|why is|outlook|opinion|commentary)\b",
+        r"\b(?:price analysis|market analysis|technical analysis|why is (?!the fed\b|fed\b|powell\b|inflation\b|gold\b|silver\b|oil\b|crude\b|bitcoin\b|btc\b)|outlook|opinion|commentary)\b",
         _title_low,
     ):
         for impact in result.assets:
