@@ -774,9 +774,23 @@ def heuristic_analyze(title: str, body: str = "",
     )
     _NO_STOCK_NOISE = bool(_re.search(r"\b(?:stock falls|drug|fda rejects|acromegaly|water spills|copper mine)\b", _title_low))
 
+    _HAS_US_MARKER = bool(_re.search(
+        r"\b(?:us|u\.s\.|united states|american|nonfarm|non-farm|nfp|fed|fomc|treasury|bls|eia)\b",
+        _title_low,
+    ))
+    _HAS_ACTUAL_FIGURES = bool(_re.search(r"\b(?:actual|forecast)\b", _title_low))
+    _IS_FLAT_REACTION = (
+        not _HAS_ACTUAL_FIGURES
+        and bool(_re.search(r"\b(?:little changed|unchanged|steady after|flat|muted)\b", _title_low))
+    )
+    _IS_MAJOR_NON_US = (
+        bool(_re.search(r"\b(?:eurozone|euro area|uk|british|boe|japan|japanese|boj|china|chinese|pboc)\b", _title_low))
+        and bool(_re.search(r"\b(?:cpi|inflation|rate decision|interest rate|policy rate)\b", _title_low))
+    )
     _IS_US_RELEASE = (
         result.report_kind is ReportKind.ACTUAL
         and bool(_re.search(r"\b(?:nonfarm|non-farm|nfp|payrolls?|unemployment|jobless|cpi|pce|ppi|gdp)\b", lowered))
+        and _HAS_US_MARKER
         and not _NON_US_FX_CB
     )
 
@@ -803,6 +817,18 @@ def heuristic_analyze(title: str, body: str = "",
     for impact in result.assets:
         if impact.direction not in (Direction.BULLISH, Direction.BEARISH):
             continue
+        if _IS_FLAT_REACTION:
+            impact.direction = Direction.NEUTRAL
+            impact.strength = ImpactStrength.LOW
+            continue
+        if (
+            result.report_kind is ReportKind.ACTUAL
+            and not _IS_US_RELEASE
+            and not _HAS_US_MARKER
+            and not _IS_MAJOR_NON_US
+            and impact.asset in (Asset.GOLD, Asset.SILVER, Asset.BITCOIN)
+        ):
+            impact.relevance = round(impact.relevance * 0.30, 3)
         if _IS_US_RELEASE:
             continue
         named = bool(_re.search(_ASSET_DIRECT[impact.asset], _title_low))

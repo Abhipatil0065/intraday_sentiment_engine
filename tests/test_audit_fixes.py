@@ -337,3 +337,17 @@ def test_tightened_dir_event_rejects_forecasts_listicles_and_fx_pairs():
     for a in r_price.assets:
         assert a.direction not in (Direction.BULLISH, Direction.BEARISH)
 
+
+def test_non_us_release_reduced_and_flat_reaction_neutral():
+    from app.analysis.news_classifier import heuristic_analyze
+    from app.models.enums import Asset, Direction
+
+    r_non_us = heuristic_analyze("Belgium GDP QoQ Actual 0.7% (Forecast 0.6%, Previous 0.5%)", "")
+    gold_non_us = next((a for a in r_non_us.assets if a.asset is Asset.GOLD), None)
+    if gold_non_us is not None:
+        assert gold_non_us.relevance <= 0.35
+
+    r_flat = heuristic_analyze("Rate futures little changed after economic data", "")
+    for a in r_flat.assets:
+        assert a.direction not in (Direction.BULLISH, Direction.BEARISH)
+
