@@ -1036,7 +1036,12 @@ Return ONLY a JSON object with this exact schema:
       "priced_in": true|false,
       "reason": "WHY this affects the asset - ONE line",
       "transmission": "the causal CHAIN using -> arrows",
-      "metal_character": "PRECIOUS|INDUSTRIAL|BOTH|null"
+      "metal_character": "PRECIOUS|INDUSTRIAL|BOTH|null",
+      "event_type": "short tag e.g. FED_POLICY|CPI|GEOPOLITICS|OIL_SUPPLY|ETF_FLOW",
+      "novelty": "new|repeat|update|rumour|denied",
+      "expectation_surprise": "beat|miss|inline|none",
+      "confidence": 0.0-1.0,
+      "invalidation_condition": "what would negate this view (short line)"
     }
   ]
 }

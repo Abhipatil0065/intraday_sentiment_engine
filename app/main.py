@@ -455,18 +455,30 @@ def _block(session, asset: str, scope: str,
         _bear_drivers.sort(key=lambda d: 0 if _is_outflow(d) else 1)
 
     def _dedup_drivers(items: list) -> list:
-        """Keep unique stories first so duplicate rewrites don't occupy all top slots."""
-        seen_keys: set[str] = set()
+        """Keep unique stories first using event/cluster IDs, then token-overlap fallback."""
+        seen_ids: set[str] = set()
+        seen_tokens: list[set[str]] = []
         out: list = []
+        _stop = {"the", "a", "an", "to", "of", "in", "on", "for", "with", "and", "by", "as", "at", "after"}
         for d in items:
             if not isinstance(d, dict):
                 continue
-            raw_t = str(d.get("title", "")).lower().strip()
-            key = " ".join(raw_t.split()[:6])
-            if key and key in seen_keys:
+            eid = str(d.get("event_id") or d.get("cluster_id") or "").strip()
+            if eid:
+                if eid in seen_ids:
+                    continue
+                seen_ids.add(eid)
+                out.append(d)
                 continue
-            if key:
-                seen_keys.add(key)
+            raw_t = str(d.get("title", "")).lower().replace(":", " ").replace("-", " ")
+            toks = {w for w in raw_t.split() if w not in _stop and len(w) > 1}
+            if toks and any(
+                len(toks & prev) / max(len(toks | prev), 1) >= 0.65
+                for prev in seen_tokens
+            ):
+                continue
+            if toks:
+                seen_tokens.append(toks)
             out.append(d)
         return out
 
