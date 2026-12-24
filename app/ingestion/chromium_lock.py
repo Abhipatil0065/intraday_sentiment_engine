@@ -17,6 +17,7 @@ on the next poll.
 from __future__ import annotations
 
 import asyncio
+import weakref
 from contextlib import asynccontextmanager
 
 from app.logging_conf import get_logger
@@ -26,22 +27,18 @@ log = get_logger("chromium_lock")
 # Render wall-clock ceiling before a waiter stops waiting and skips its render.
 DEFAULT_WAIT_SECONDS = 60.0
 
-_lock: asyncio.Lock | None = None
+_locks: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = weakref.WeakKeyDictionary()
 _stats = {"acquired": 0, "waited": 0, "skipped": 0, "max_wait_seconds": 0.0}
 
 
 def _get_lock() -> asyncio.Lock:
-    """
-    Return the process-wide lock.
-
-    Created lazily and bound to the running loop on first use, because an
-    ``asyncio.Lock`` constructed at import time can end up attached to a
-    different loop than the one the app actually runs on.
-    """
-    global _lock
-    if _lock is None:
-        _lock = asyncio.Lock()
-    return _lock
+    """Return an ``asyncio.Lock`` bound to the currently running event loop."""
+    loop = asyncio.get_running_loop()
+    lock = _locks.get(loop)
+    if lock is None:
+        lock = asyncio.Lock()
+        _locks[loop] = lock
+    return lock
 
 
 @asynccontextmanager
