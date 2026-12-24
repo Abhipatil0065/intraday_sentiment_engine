@@ -124,6 +124,12 @@ class AssetImpact(Base):
     reason: Mapped[str] = mapped_column(Text, default="")
     transmission: Mapped[str] = mapped_column(Text, default="")
     metal_character: Mapped[str | None] = mapped_column(String(32))  # silver dual-demand
+    # Institutional analyst-note fields (nullable for backward compatibility)
+    event_type: Mapped[str | None] = mapped_column(String(64))
+    novelty: Mapped[str | None] = mapped_column(String(24))
+    expectation_surprise: Mapped[str | None] = mapped_column(String(24))
+    confidence: Mapped[float | None] = mapped_column(Float)
+    invalidation_condition: Mapped[str | None] = mapped_column(String(300))
     speaker_tier: Mapped[float] = mapped_column(Float, default=1.0)
 
     recency_weight: Mapped[float] = mapped_column(Float, default=0.0)

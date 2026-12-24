@@ -484,6 +484,16 @@ def _block(session, asset: str, scope: str,
 
     _bull_drivers = _dedup_drivers(_bull_drivers)
     _bear_drivers = _dedup_drivers(_bear_drivers)
+    _bull_w = sum(float(d.get("weight") or d.get("final_weight") or 0.0) for d in _bull_drivers if isinstance(d, dict))
+    _bear_w = sum(float(d.get("weight") or d.get("final_weight") or 0.0) for d in _bear_drivers if isinstance(d, dict))
+    _prior_n = 0.25  # Dirichlet-style smoothing prior so thin evidence keeps Neutral mass
+    _denom = _bull_w + _bear_w + _prior_n
+    _prob_bull = round(100.0 * _bull_w / _denom)
+    _prob_bear = round(100.0 * _bear_w / _denom)
+    _prob_neut = max(0, 100 - _prob_bull - _prob_bear)
+    # Guarantee exact 100% total
+    if _prob_bull + _prob_bear + _prob_neut != 100:
+        _prob_neut = 100 - _prob_bull - _prob_bear
     _bull_heads = [d.get("title", "") for d in _bull_drivers][:3]
     _bear_heads = [d.get("title", "") for d in _bear_drivers][:3]
     _bull_w = float(snap.bull or 0.0)
@@ -550,6 +560,13 @@ def _block(session, asset: str, scope: str,
         "note": snap.note or "",
         "neutral_label": _neutral_label,
         "evidence_detail": _evidence_detail,
+        "sentiment_probs": {
+            "bull_pct": _prob_bull,
+            "bear_pct": _prob_bear,
+            "neutral_pct": _prob_neut,
+            "calibrated": False,
+            "note": "News-sentiment probabilities (not price-direction probabilities); Dirichlet-smoothed, pending empirical calibration.",
+        },
         "driver_count": len(snap.drivers or []),
         "top_driver_weight": round(
             max(

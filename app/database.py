@@ -326,6 +326,25 @@ def _add_missing_sentiment_columns() -> None:
     except Exception as exc:  # noqa: BLE001 - never block startup
         log.warning("sentiment_snapshot migration skipped: %s", exc)
 
+    # Idempotent analyst-note columns on asset_impact
+    try:
+        with engine.begin() as conn:
+            rows = conn.execute(text("PRAGMA table_info(asset_impact)")).fetchall()
+            ai_present = {r[1] for r in rows}
+            if ai_present:
+                for column, ddl in {
+                    "event_type": "VARCHAR(64)",
+                    "novelty": "VARCHAR(24)",
+                    "expectation_surprise": "VARCHAR(24)",
+                    "confidence": "FLOAT",
+                    "invalidation_condition": "VARCHAR(300)",
+                }.items():
+                    if column not in ai_present:
+                        conn.execute(text(
+                            f"ALTER TABLE asset_impact ADD COLUMN {column} {ddl}"))
+    except Exception as exc:  # noqa: BLE001 - never block startup
+        log.warning("asset_impact migration skipped: %s", exc)
+
 
 #: The one correct ``bias_outcome`` shape. Its FK points at ``bias_snapshots``
 #: - the table calibration labels attach to - matching db_models.BiasOutcome.

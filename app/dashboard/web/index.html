@@ -909,6 +909,7 @@ function scopeCard(b, label){
     +conflictChip
     +'</div>'
     +(b.low_evidence?'<div class="low-evidence" style="font-size:11px;color:#8b949e;margin-top:2px;">Low evidence</div>':'')
+    +(b.sentiment_probs?'<div class="sent-probs" style="font-size:11px;color:#8b949e;margin-top:2px;">Bull '+b.sentiment_probs.bull_pct+'% \u00b7 Bear '+b.sentiment_probs.bear_pct+'% \u00b7 Neutral '+b.sentiment_probs.neutral_pct+'% ('+(b.sentiment_probs.calibrated?'calibrated':'uncalibrated evidence share')+')</div>':'')
     +'<div class="msub">news-weighted intraday sentiment \u00b7 n=<b>'+(+b.signal_count||0)+'</b></div>'
     +mbar(b)
      /* Second arg keys the flip tracking to this asset, so every card keeps its
