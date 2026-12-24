@@ -791,7 +791,7 @@ def heuristic_analyze(title: str, body: str = "",
     _NOISE_HEADLINE = bool(_re.search(
         r"\b(?:elliott wave|price prediction|price forecast|technical analysis|stock price today|"
         r"perpetual futures|top \d+ .*stocks|best stocks|stocks to buy|stocks that may|"
-        r"opinion:|why i think|so laughable|analyst forecasts?)\b",
+        r"opinion:|why i think|so laughable|analyst forecasts?|financial planners?|cash-?maxx)\b",
         _title_low,
     ))
     _FX_PAIR_HEADLINE = bool(_re.search(
@@ -836,6 +836,8 @@ def heuristic_analyze(title: str, body: str = "",
         _tp_name = _tp_match.group(1) if _tp_match else ""
         has_dir_event = bool(_tp_name) and any(tok in _tp_name for tok in _ALLOWED_DIR_EVENTS)
         if has_dir_event and "EARNINGS" in _tp_name and impact.asset is not Asset.EQUITY and not named:
+            has_dir_event = False
+        if has_dir_event and "REGULATION" in _tp_name and impact.asset is Asset.BITCOIN and not named:
             has_dir_event = False
         if not named and not _US_MACRO and not has_dir_event:
             impact.direction = Direction.NEUTRAL
