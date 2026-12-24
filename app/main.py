@@ -453,8 +453,27 @@ def _block(session, asset: str, scope: str,
             return "outflow" in t
         _bull_drivers.sort(key=lambda d: 0 if _is_inflow(d) else 1)
         _bear_drivers.sort(key=lambda d: 0 if _is_outflow(d) else 1)
-    _bull_heads = [d.get("title", "") for d in _bull_drivers if isinstance(d, dict)][:3]
-    _bear_heads = [d.get("title", "") for d in _bear_drivers if isinstance(d, dict)][:3]
+
+    def _dedup_drivers(items: list) -> list:
+        """Keep unique stories first so duplicate rewrites don't occupy all top slots."""
+        seen_keys: set[str] = set()
+        out: list = []
+        for d in items:
+            if not isinstance(d, dict):
+                continue
+            raw_t = str(d.get("title", "")).lower().strip()
+            key = " ".join(raw_t.split()[:6])
+            if key and key in seen_keys:
+                continue
+            if key:
+                seen_keys.add(key)
+            out.append(d)
+        return out
+
+    _bull_drivers = _dedup_drivers(_bull_drivers)
+    _bear_drivers = _dedup_drivers(_bear_drivers)
+    _bull_heads = [d.get("title", "") for d in _bull_drivers][:3]
+    _bear_heads = [d.get("title", "") for d in _bear_drivers][:3]
     _bull_w = float(snap.bull or 0.0)
     _bear_w = float(snap.bear or 0.0)
     if _bias_norm == "NEUTRAL":
@@ -519,6 +538,14 @@ def _block(session, asset: str, scope: str,
         "note": snap.note or "",
         "neutral_label": _neutral_label,
         "evidence_detail": _evidence_detail,
+        "driver_count": len(snap.drivers or []),
+        "top_driver_weight": round(
+            max(
+                (float(d.get("weight") or d.get("final_weight") or 0.0) for d in (snap.drivers or []) if isinstance(d, dict)),
+                default=0.0,
+            ),
+            3,
+        ),
         "low_evidence": (
             abs(float(snap.score or 0.0)) >= 99.9
             and sum(float(d.get("weight") or d.get("final_weight") or 0.0) for d in (snap.drivers or [])) < 0.5

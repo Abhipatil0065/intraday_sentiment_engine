@@ -44,6 +44,12 @@ class LLMAssetResult(BaseModel):
     metal_character: Literal["PRECIOUS", "INDUSTRIAL", "BOTH"] | None = Field(
         default=None,
     )
+    # Institutional analyst-note fields (optional defaults for backward compatibility).
+    event_type: str = Field(default="", max_length=64)
+    novelty: Literal["new", "repeat", "update", "rumour", "denied"] = "new"
+    expectation_surprise: Literal["beat", "miss", "inline", "none"] = "none"
+    confidence: float = Field(default=0.5, ge=0.0, le=1.0)
+    invalidation_condition: str = Field(default="", max_length=300)
 
     @field_validator("metal_character", mode="before")
     @classmethod

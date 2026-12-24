@@ -145,7 +145,7 @@ HEALTH_STALE_MINUTES = 15
 # Hard cap on LLM classifications started within a single tick. Beyond this the
 # classifier falls back to deterministic heuristics, keeping every tick under
 # the ~120s budget even when the LLM endpoint is degraded.
-LLM_BATCH_LIMIT = 15
+LLM_BATCH_LIMIT = int(os.getenv("LLM_BATCH_LIMIT", "35"))
 
 # Source-quality tiers, ordered best-first. The priority sort below uses this to
 # rank a batch before the LLM cap is applied, so the 15 most trustworthy /
