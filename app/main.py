@@ -510,6 +510,18 @@ def _block(session, asset: str, scope: str,
         "note": snap.note or "",
         "neutral_label": _neutral_label,
         "evidence_detail": _evidence_detail,
+        "low_evidence": (
+            abs(float(snap.score or 0.0)) >= 99.9
+            and sum(float(d.get("weight") or d.get("final_weight") or 0.0) for d in (snap.drivers or [])) < 0.5
+        ),
+        "low_evidence_label": (
+            "Low evidence"
+            if (
+                abs(float(snap.score or 0.0)) >= 99.9
+                and sum(float(d.get("weight") or d.get("final_weight") or 0.0) for d in (snap.drivers or [])) < 0.5
+            )
+            else ""
+        ),
         "bull_headlines": _bull_heads,
         "bear_headlines": _bear_heads,
         "contributing_articles": snap.contributing_articles,
