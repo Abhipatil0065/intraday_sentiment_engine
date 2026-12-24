@@ -780,6 +780,26 @@ def heuristic_analyze(title: str, body: str = "",
         and not _NON_US_FX_CB
     )
 
+    _ALLOWED_DIR_EVENTS = (
+        "CENTRAL_BANK", "RATE_CUT", "RATE_HIKE", "FED_HAWKISH", "FED_DOVISH",
+        "INFLATION", "CPI", "PCE", "PPI", "JOBS", "NFP", "PAYROLL", "GDP", "YIELDS",
+        "GEOPOLITICAL_DEESCALATION", "GEOPOLITICAL_ESCALATION", "WAR", "CEASEFIRE",
+        "OIL_SUPPLY", "OPEC", "CRUDE_INVENTORY", "SUPPLY_DISRUPTION",
+        "ETF_INFLOW", "ETF_OUTFLOW", "ETF_APPROVAL", "CRYPTO_REGULATION", "REGULATION",
+        "EARNINGS", "GUIDANCE", "STIMULUS", "TARIFF", "TRADE",
+    )
+    _NOISE_HEADLINE = bool(_re.search(
+        r"\b(?:elliott wave|price prediction|price forecast|technical analysis|stock price today|"
+        r"perpetual futures|top \d+ .*stocks|best stocks|stocks to buy|stocks that may|"
+        r"opinion:|why i think|so laughable|analyst forecasts?)\b",
+        _title_low,
+    ))
+    _FX_PAIR_HEADLINE = bool(_re.search(
+        r"\b(?:gbp/usd|eur/usd|aud/usd|nzd/usd|usd/jpy|usd/cad|usd/chf|gbp/jpy|eur/jpy)\b",
+        _title_low,
+    ))
+    _MINING_HEADLINE = bool(_re.search(r"\b(?:mining|miner|miners|gold mine|silver mine|copper mine)\b", _title_low))
+
     for impact in result.assets:
         if impact.direction not in (Direction.BULLISH, Direction.BEARISH):
             continue
@@ -798,7 +818,25 @@ def heuristic_analyze(title: str, body: str = "",
             impact.direction = Direction.MIXED
             impact.transmission = _transmission_for(impact.asset, Direction.MIXED)
             continue
-        has_dir_event = "Transmission path:" in (impact.reason or "")
+        # Reject forecasts, listicles, opinion pieces, FX-pair outlooks on metals/BTC, and mining->Oil.
+        if _NOISE_HEADLINE and not _IS_US_RELEASE:
+            impact.direction = Direction.NEUTRAL
+            impact.strength = ImpactStrength.LOW
+            continue
+        if _FX_PAIR_HEADLINE and impact.asset in (Asset.GOLD, Asset.SILVER, Asset.BITCOIN) and not named:
+            impact.direction = Direction.NEUTRAL
+            impact.strength = ImpactStrength.LOW
+            continue
+        if _MINING_HEADLINE and impact.asset is Asset.OIL and not named:
+            impact.direction = Direction.NEUTRAL
+            impact.strength = ImpactStrength.LOW
+            continue
+        _rsn_up = (impact.reason or "").upper()
+        _tp_match = _re.search(r"TRANSMISSION PATH:\s*([A-Z0-9_]+)", _rsn_up)
+        _tp_name = _tp_match.group(1) if _tp_match else ""
+        has_dir_event = bool(_tp_name) and any(tok in _tp_name for tok in _ALLOWED_DIR_EVENTS)
+        if has_dir_event and "EARNINGS" in _tp_name and impact.asset is not Asset.EQUITY and not named:
+            has_dir_event = False
         if not named and not _US_MACRO and not has_dir_event:
             impact.direction = Direction.NEUTRAL
             impact.strength = ImpactStrength.LOW

@@ -319,3 +319,21 @@ def test_deescalation_and_truce_pass_allowlist_gate():
     eq2 = next((a for a in r2.assets if a.asset is Asset.EQUITY), None)
     assert eq2 is not None and eq2.direction is Direction.BULLISH
 
+
+def test_tightened_dir_event_rejects_forecasts_listicles_and_fx_pairs():
+    from app.analysis.news_classifier import heuristic_analyze
+    from app.models.enums import Asset, Direction
+
+    r_list = heuristic_analyze("Top 5 dividend stocks that may collapse this quarter", "")
+    for a in r_list.assets:
+        assert a.direction not in (Direction.BULLISH, Direction.BEARISH)
+
+    r_fx = heuristic_analyze("GBP/USD Elliott Wave forecast: another decline ahead?", "")
+    for a in r_fx.assets:
+        if a.asset in (Asset.GOLD, Asset.SILVER, Asset.BITCOIN):
+            assert a.direction not in (Direction.BULLISH, Direction.BEARISH)
+
+    r_price = heuristic_analyze("Acme Mining Inc perpetual futures stock price today", "")
+    for a in r_price.assets:
+        assert a.direction not in (Direction.BULLISH, Direction.BEARISH)
+
