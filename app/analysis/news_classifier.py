@@ -798,7 +798,8 @@ def heuristic_analyze(title: str, body: str = "",
             impact.direction = Direction.MIXED
             impact.transmission = _transmission_for(impact.asset, Direction.MIXED)
             continue
-        if not named and not _US_MACRO:
+        has_dir_event = "Transmission path:" in (impact.reason or "")
+        if not named and not _US_MACRO and not has_dir_event:
             impact.direction = Direction.NEUTRAL
             impact.strength = ImpactStrength.LOW
             continue
