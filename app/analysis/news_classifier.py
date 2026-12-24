@@ -759,7 +759,9 @@ def heuristic_analyze(title: str, body: str = "",
     _US_MACRO = bool(_re.search(
         r"\b(?:fed|fomc|powell|cpi|pce|ppi|nfp|payrolls?|jobless|unemployment|gdp|"
         r"inflation|real yields?|treasury yields?|bond yields?|us dollar|dollar index|dxy|"
-        r"dollar|china.*demand|tariff|sanctions|export (?:restrictions?|controls?|curbs?)|chip (?:curbs?|crackdown)|trade war|middle east|war|missile|strike|hormuz)\b",
+        r"dollar|china.*demand|tariff|sanctions|export (?:restrictions?|controls?|curbs?)|chip (?:curbs?|crackdown)|"
+        r"trade war|trade (?:truce|deal)|tariff pause|de-?escalation|ceasefire|truce|peace (?:deal|talks)|stimulus|"
+        r"middle east|war|missile|strike|hormuz)\b",
         _title_low,
     ))
     _OPPOSING_CUES = (
