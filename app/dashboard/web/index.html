@@ -908,6 +908,7 @@ function scopeCard(b, label){
     +closedChip
     +conflictChip
     +'</div>'
+    +(b.low_evidence?'<div class="low-evidence" style="font-size:11px;color:#8b949e;margin-top:2px;">Low evidence</div>':'')
     +'<div class="msub">news-weighted intraday sentiment \u00b7 n=<b>'+(+b.signal_count||0)+'</b></div>'
     +mbar(b)
      /* Second arg keys the flip tracking to this asset, so every card keeps its
