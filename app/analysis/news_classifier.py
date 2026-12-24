@@ -787,10 +787,19 @@ def heuristic_analyze(title: str, body: str = "",
         bool(_re.search(r"\b(?:eurozone|euro area|uk|british|boe|japan|japanese|boj|china|chinese|pboc)\b", _title_low))
         and bool(_re.search(r"\b(?:cpi|inflation|rate decision|interest rate|policy rate)\b", _title_low))
     )
+    _HAS_NON_US_COUNTRY = bool(_re.search(
+        r"\b(?:dutch|netherlands|belgian|belgium|french|france|german|germany|italian|italy|"
+        r"spanish|spain|swedish|sweden|polish|poland|swiss|switzerland|australian|australia|"
+        r"canadian|canada|new zealand|korean|south korea|taiwanese|taiwan|brazilian|brazil|"
+        r"mexican|mexico|indian|india|indonesian|indonesia|turkish|turkey|russian|russia|"
+        r"norwegian|norway|danish|denmark|finnish|finland|irish|ireland|portuguese|portugal|"
+        r"greek|greece|czech|hungarian|hungary|south african)\b",
+        _title_low,
+    ))
     _IS_US_RELEASE = (
         result.report_kind is ReportKind.ACTUAL
         and bool(_re.search(r"\b(?:nonfarm|non-farm|nfp|payrolls?|unemployment|jobless|cpi|pce|ppi|gdp)\b", lowered))
-        and _HAS_US_MARKER
+        and not _HAS_NON_US_COUNTRY
         and not _NON_US_FX_CB
     )
 
@@ -823,7 +832,7 @@ def heuristic_analyze(title: str, body: str = "",
             continue
         if (
             result.report_kind is ReportKind.ACTUAL
-            and not _IS_US_RELEASE
+            and _HAS_NON_US_COUNTRY
             and not _HAS_US_MARKER
             and not _IS_MAJOR_NON_US
             and impact.asset in (Asset.GOLD, Asset.SILVER, Asset.BITCOIN)
