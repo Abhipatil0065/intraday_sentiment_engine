@@ -453,12 +453,22 @@ def detect_importance(text: str, category: NewsCategory) -> EconomicImportance:
     return EconomicImportance.MEDIUM
 
 
+_MACRO_PREP_CTX_RE = re.compile(
+    r"\b(?:fed|federal reserve|fomc|cpi|pce|ppi|nfp|nonfarm|payrolls?|jobs?|gdp|"
+    r"opec|eia|ecb|boe|boj|rates?|policy|decision|inflation|data|report|release|"
+    r"bell|open|session|earnings|market|gold|silver|oil|crude|bitcoin|btc)\b"
+)
+
+
 def detect_report_kind(text: str) -> ReportKind:
     lowered = text.lower()
     if any(contains_cue(lowered, c) for c in WRAP_CUES):
         return ReportKind.WRAP
-    if any(contains_cue(lowered, c) for c in PREP_CUES):
-        return ReportKind.PREP
+    for c in PREP_CUES:
+        if contains_cue(lowered, c):
+            if c == "ahead of" and not _MACRO_PREP_CTX_RE.search(lowered):
+                continue
+            return ReportKind.PREP
     return ReportKind.GENERAL
 
 
