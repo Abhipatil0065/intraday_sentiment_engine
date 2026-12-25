@@ -1,0 +1,15 @@
+{"id":"REG001","title":"Fed delivers surprise 50bp rate hike to curb inflation","category":"Central Bank","expected":{"XAUUSD":"BEARISH","XAGUSD":"BEARISH","BTCUSD":"BEARISH","EQUITY":"BEARISH"},"rationale":"Hawkish surprise lifts yields and USD, pressuring non-yielding metals and risk assets."}
+{"id":"REG002","title":"OPEC+ agrees to boost crude oil output next month","category":"Oil/Energy","expected":{"USOIL":"BEARISH"},"rationale":"Higher OPEC+ supply is bearish for crude oil."}
+{"id":"REG003","title":"US CPI cools sharply below forecast in surprise drop","category":"Inflation","expected":{"XAUUSD":"BULLISH","XAGUSD":"BULLISH","BTCUSD":"BULLISH","EQUITY":"BULLISH"},"rationale":"Disinflationary surprise lowers rate expectations and yields."}
+{"id":"REG004","title":"Doctors warn of nerve blockade complication during knee surgery","category":"Other","expected":{},"rationale":"Medical usage of blockade has no market transmission path."}
+{"id":"REG005","title":"Local activists form blockade outside regional copper mine","category":"Industrial Demand","expected":{},"rationale":"Localized mining protest has no oil/geopolitical blockade transmission."}
+{"id":"REG006","title":"Company launches new product ahead of annual shareholder meeting","category":"Other","expected":{},"rationale":"Routine corporate news; 'ahead of' alone must not trigger MARKET_PREP."}
+{"id":"REG007","title":"Gold steady ahead of Federal Reserve policy decision","category":"Central Bank","expected":{"XAUUSD":"NEUTRAL"},"rationale":"Wait-and-see pre-event headline with macro event context."}
+{"id":"REG008","title":"Rate futures little changed after economic data","category":"Macro","expected":{},"rationale":"Flat market reaction without surprise figures carries no direction."}
+{"id":"REG009","title":"Major economies agree to trade truce and tariff pause","category":"Trade/Tariffs","expected":{"EQUITY":"BULLISH"},"rationale":"De-escalation of trade tensions is supportive for equities."}
+{"id":"REG010","title":"Warring nations announce ceasefire agreement after peace talks","category":"Geopolitics","expected":{"EQUITY":"BULLISH"},"rationale":"Geopolitical de-escalation reduces risk premium for equities."}
+{"id":"REG011","title":"Top 5 dividend stocks that may collapse this quarter","category":"Other","expected":{},"rationale":"Listicle/stock-picking noise has no macro signal."}
+{"id":"REG012","title":"GBP/USD Elliott Wave forecast: another decline ahead?","category":"FX","expected":{},"rationale":"FX technical forecast must not leak to Gold, Silver, or Bitcoin."}
+{"id":"REG013","title":"Belgium GDP QoQ Actual 0.7% (Forecast 0.6%, Previous 0.5%)","category":"Growth","expected":{},"rationale":"Minor non-US GDP print should not get full US macro weight."}
+{"id":"REG014","title":"EIA crude inventories drop sharply","category":"Oil/Energy","expected":{"USOIL":"BULLISH"},"rationale":"Clear crude inventory draw is bullish for oil."}
+{"id":"REG015","title":"EIA crude inventories build sharply","category":"Oil/Energy","expected":{"USOIL":"BEARISH"},"rationale":"Clear crude inventory build is bearish for oil."}
