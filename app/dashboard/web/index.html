@@ -687,29 +687,45 @@ function rnd(x){
 }
 function disp(b){
   b=b||{};
-  if(b.display && typeof b.display.pct==='number') return b.display;
-/* Fallback for a payload from a server that predates the display block.
-      Matches display.py three-state contract: BULLISH, BEARISH, or NEUTRAL. */
-   var s=Math.max(-100,Math.min(100,+b.score||0));
-   var bull=w(rnd(50+s/2));
-   var bias=(b.bias||'');
-   if(bias==='NO_BIAS') bias='NEUTRAL';
-   var label;
-   if(bias==='BULLISH'||bias==='BEARISH'||bias==='NEUTRAL'){
-     label=bias;
-   }else if(bull>50){
-     label='BULLISH';
-   }else if(100-bull>50){
-     label='BEARISH';
-   }else{
-     label='NEUTRAL';
-   }
-   if(label==='NEUTRAL'){
-     return {label:'NEUTRAL', pct:50, bull_pct:50, bear_pct:50};
-   }
-  return {label:label,
-          pct:label==='BULLISH'?bull:100-bull,
-          bull_pct:bull, bear_pct:100-bull};
+  var d=null;
+  if(b.display && typeof b.display.pct==='number'){
+    d={label:b.display.label, pct:b.display.pct, bull_pct:b.display.bull_pct, bear_pct:b.display.bear_pct};
+  }else{
+    var s=Math.max(-100,Math.min(100,+b.score||0));
+    var bull=w(rnd(50+s/2));
+    var bias=(b.bias||'');
+    if(bias==='NO_BIAS') bias='NEUTRAL';
+    var label;
+    if(bias==='BULLISH'||bias==='BEARISH'||bias==='NEUTRAL'){
+      label=bias;
+    }else if(bull>50){
+      label='BULLISH';
+    }else if(100-bull>50){
+      label='BEARISH';
+    }else{
+      label='NEUTRAL';
+    }
+    d={label:label, pct:label==='BULLISH'?bull:(label==='BEARISH'?100-bull:50), bull_pct:bull, bear_pct:100-bull};
+  }
+  /* Display-only binary verdict: never show NEUTRAL on the dashboard card. */
+  if(d.label!=='BULLISH' && d.label!=='BEARISH'){
+    var bw=0, brw=0;
+    (b.bull_drivers||[]).forEach(function(x){ bw+=+(x&&(x.weight||x.final_weight)||0); });
+    (b.bear_drivers||[]).forEach(function(x){ brw+=+(x&&(x.weight||x.final_weight)||0); });
+    var tot=bw+brw;
+    if(tot>0){
+      var bp=Math.max(0,Math.min(100,Math.round(100*bw/tot)));
+      var isBull=bw>=brw;
+      var winPct=isBull?bp:(100-bp);
+      if(winPct<=50) winPct=51;
+      return {label:isBull?'BULLISH':'BEARISH', pct:winPct, bull_pct:isBull?winPct:100-winPct, bear_pct:isBull?100-winPct:winPct};
+    }
+    var sp=b.sentiment_probs||{};
+    var sBull=+(sp.bull_pct||0), sBear=+(sp.bear_pct||0);
+    var leanBull=(sBull>sBear) || (sBull===sBear && (+b.score||0)>=0);
+    return {label:leanBull?'BULLISH':'BEARISH', pct:51, bull_pct:leanBull?51:49, bear_pct:leanBull?49:51};
+  }
+  return d;
 }
 function verdictClass(label){
    return label==='BULLISH'?'BULLISH':label==='BEARISH'?'BEARISH':'NEUTRAL';
