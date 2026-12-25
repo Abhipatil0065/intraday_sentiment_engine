@@ -27,5 +27,5 @@ def test_ahead_of_requires_macro_context_for_market_prep():
 
 def test_regression_cases_v2_accuracy_report_runs():
     rep = evaluate(Path("tests/golden/regression_cases_v2.jsonl"))
-    assert rep["cases"] == 15
+    assert rep["cases"] == 22
     assert rep["accuracy"] >= 0.85

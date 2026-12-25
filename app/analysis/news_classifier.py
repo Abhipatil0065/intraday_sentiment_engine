@@ -839,6 +839,9 @@ def heuristic_analyze(title: str, body: str = "",
             and impact.asset in (Asset.GOLD, Asset.SILVER, Asset.BITCOIN)
         ):
             impact.relevance = round(impact.relevance * 0.30, 3)
+            impact.direction = Direction.NEUTRAL
+            impact.strength = ImpactStrength.LOW
+            continue
         if _IS_US_RELEASE:
             continue
         named = bool(_re.search(_ASSET_DIRECT[impact.asset], _title_low))
