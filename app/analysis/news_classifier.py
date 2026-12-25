@@ -761,7 +761,7 @@ def heuristic_analyze(title: str, body: str = "",
         r"inflation|real yields?|treasury yields?|bond yields?|us dollar|dollar index|dxy|"
         r"dollar|china.*demand|tariff|sanctions|export (?:restrictions?|controls?|curbs?)|chip (?:curbs?|crackdown)|"
         r"trade war|trade (?:truce|deal)|tariff pause|de-?escalation|ceasefire|truce|peace (?:deal|talks)|stimulus|"
-        r"rate cuts?|dovish|easing|liquidity|inflows?|etf approval|beats?|raised guidance|strong data|supply disruption|"
+        r"rate cuts?|dovish|easing|liquidity|inflows?|etf approval|strong data|supply disruption|"
         r"middle east|war|missile|strike|hormuz)\b",
         _title_low,
     ))
@@ -874,7 +874,7 @@ def heuristic_analyze(title: str, body: str = "",
         _tp_match = _re.search(r"TRANSMISSION PATH:\s*([A-Z0-9_]+)", _rsn_up)
         _tp_name = _tp_match.group(1) if _tp_match else ""
         has_dir_event = bool(_tp_name) and any(tok in _tp_name for tok in _ALLOWED_DIR_EVENTS)
-        if has_dir_event and "EARNINGS" in _tp_name and not named:
+        if has_dir_event and ("EARNINGS" in _tp_name or "GUIDANCE" in _tp_name) and not named:
             if impact.asset is not Asset.EQUITY:
                 has_dir_event = False
             elif not _re.search(

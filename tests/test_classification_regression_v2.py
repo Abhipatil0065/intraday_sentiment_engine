@@ -28,4 +28,13 @@ def test_ahead_of_requires_macro_context_for_market_prep():
 def test_regression_cases_v2_accuracy_report_runs():
     rep = evaluate(Path("tests/golden/regression_cases_v2.jsonl"))
     assert rep["cases"] == 32
-    assert rep["accuracy"] >= 0.90
+    assert rep["accuracy"] >= 0.95
+
+
+def test_single_retailer_earnings_does_not_drive_broad_equity():
+    r_single = heuristic_analyze("Retailer beats quarterly earnings estimates and raises guidance", "")
+    assert not any(a.direction.value in ("BULLISH", "BEARISH") for a in r_single.assets)
+
+    r_mega = heuristic_analyze("Nvidia beats quarterly earnings estimates and raises guidance", "")
+    eq = next((a for a in r_mega.assets if a.asset.value == "EQUITY"), None)
+    assert eq is not None and eq.direction.value == "BULLISH"
