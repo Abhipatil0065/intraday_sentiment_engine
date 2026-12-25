@@ -874,8 +874,14 @@ def heuristic_analyze(title: str, body: str = "",
         _tp_match = _re.search(r"TRANSMISSION PATH:\s*([A-Z0-9_]+)", _rsn_up)
         _tp_name = _tp_match.group(1) if _tp_match else ""
         has_dir_event = bool(_tp_name) and any(tok in _tp_name for tok in _ALLOWED_DIR_EVENTS)
-        if has_dir_event and "EARNINGS" in _tp_name and impact.asset is not Asset.EQUITY and not named:
-            has_dir_event = False
+        if has_dir_event and "EARNINGS" in _tp_name and not named:
+            if impact.asset is not Asset.EQUITY:
+                has_dir_event = False
+            elif not _re.search(
+                r"\b(?:nvidia|apple|microsoft|amazon|google|alphabet|meta|tesla|mag ?7|mega-?cap|s&p|nasdaq|dow)\b",
+                _title_low,
+            ):
+                has_dir_event = False
         if has_dir_event and "REGULATION" in _tp_name and impact.asset is Asset.BITCOIN and not named:
             has_dir_event = False
         if not named and not _US_MACRO and not has_dir_event:
